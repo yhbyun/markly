@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"net/http"
+	"os"
 	"strings"
 
 	laravel "go.laravel.com"
@@ -22,6 +23,7 @@ import (
 	"app/resources"
 	"app/routes"
 	"app/services"
+	"app/support/security"
 )
 
 func Options() laravel.Options {
@@ -33,7 +35,13 @@ func Options() laravel.Options {
 			Health:   "/up",
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
+			// Behind a TLS proxy or load balancer: its address, so https and client IPs are seen...
+			if proxies := os.Getenv("TRUSTED_PROXIES"); proxies != "" {
+				m.Proxies = strings.Split(proxies, ",")
+			}
+
 			m.Web.Append(auth.Session[models.User]{})
+			m.Web.Append(security.Headers{})
 
 			m.Web.Append(inertia.Middleware{
 				Share:     share,

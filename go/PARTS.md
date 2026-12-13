@@ -180,3 +180,26 @@ Tests were written with every part; this part adds the full user story and takes
   | Real sockets on purpose | `httptest.Server` | fetch_network_test, support/screenshot/proxy_test |
 - Compared with PHP: no third-party fake (PHP's Socialite fake is a package); Go's process fake hands the test a
   `*process.Command` with typed `Args`, where PHP's closure parses the `PendingProcess` command array.
+
+## part-10: ready to deploy (not deployed)
+
+Docs: Deployment (`go build`, what goes on the server, `SERVER_HOST`, graceful stop, migrations with `--force`,
+queue workers and the scheduler), Middleware (built-in `SecurityHeaders`, trusted proxies `m.Proxies`, trusted hosts),
+Requests (`r.IsSecure`).
+
+- `Dockerfile`: Node stage for the assets, Go stage for one static binary (`CGO_ENABLED=0`; the SQLite driver is pure
+  Go and the views are embedded), runtime `debian:trixie-slim` with the binary, `public/`, `chromium` and
+  `fonts-noto-cjk`. Image 964 MB (PHP's 1.48 GB); almost all of it is Chromium. No web server process: the binary
+  serves HTTP itself (PHP needed FrankenPHP).
+- `compose.yaml` and `docker/entrypoint.sh` mirror PHP's: one image, `web` / `queue` (`./app queue:work`) /
+  `scheduler` (`./app schedule:work`), one `storage` volume, migrations only in `web`.
+- Security headers: Go already sends `X-Frame-Options` and `nosniff` (built-in `SecurityHeaders`); the app adds
+  `Referrer-Policy` and, in production, the CSP (`support/security`), with `upgrade-insecure-requests` only on https,
+  the PHP container lesson. `TRUSTED_PROXIES` fills `m.Proxies`.
+- Production checks the Host header against `APP_URL` (built-in `TrustHosts`); PHP has no such default. The test sets
+  `APP_URL=http://example.com`, httptest's host.
+- The container lessons from PHP (Chromium's XDG dirs, `/dev/shm`, plain-http CSP) were built in from part 5 and
+  this part, so the first container run worked: `/up` 200, signup, two bookmarks with page titles, both screenshots
+  `ready` with the sandbox on. Verified with podman (3 containers in a pod, shared volume), not `podman compose`
+  (needs the podman API socket).
+- Not done: a real deploy, TLS, backups of the SQLite volume, the benchmark.
