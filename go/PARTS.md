@@ -140,3 +140,17 @@ File Storage (`Move`), `crypto/rand.Text`.
   `bootstrap/app.php` to do the same.
 - `models.PublicBookmark` limits the share page to the public fields (no id, favorite flag or share URL).
 - Tokens from `crypto/rand.Text()` (base32) cut to 22 characters, the same length as PHP's `Str::random(22)`.
+
+## part-08: scheduled tasks and cleanup
+
+Docs: Task Scheduling (`s.Command(...).EveryTenMinutes().WithoutOverlapping()`, `schedule:list`), Artisan Console
+(commands as types in `commands.All`), Queues (`queue:flush --hours`), File Storage (`storage.Files`,
+`LastModified`), Models (`Update` on a query, `Pluck`), Testing (`client.Command`, `client.Travel`).
+
+- Same three tasks as PHP. The logic lives in `actions/cleanup.go`; the commands only print the counts, so tests
+  call the commands and could call the functions directly.
+- PHP's `queue:prune-failed` is `queue:flush --hours=168` here.
+- No `inspire` command any more.
+- **Testing note:** `client.Travel` moves `date.Now`, but file times on disk come from the real clock, so the sweep
+  test ages the files with `os.Chtimes` (the fake disk's root comes from `config.From(ctx).Filesystems.Disks`).
+  PHP used `touch()` the same way.
