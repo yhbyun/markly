@@ -68,17 +68,35 @@ class GoogleController extends Controller
                 'google_id' => $google->getId(),
                 'avatar_url' => $existing->avatar_url ?? $google->getAvatar(),
                 'name' => $existing->name ?? $google->getName(),
-            ])->save();
+            ]);
+
+            // We never verified this address: whoever signed up with it may not own it. Their
+            // password goes (and with it the remember tokens made with it), or they would keep
+            // a way in after the real owner links Google.
+            if (! $existing->email_verified_at) {
+                $existing->forceFill([
+                    'password' => null,
+                    'remember_token' => null,
+                    'email_verified_at' => now(),
+                ]);
+            }
+
+            $existing->save();
 
             return $existing;
         }
 
-        return User::create([
+        $user = User::make([
             'email' => $email,
             'name' => $google->getName(),
             'avatar_url' => $google->getAvatar(),
             'google_id' => $google->getId(),
         ]);
+        // Google confirmed the address...
+        $user->email_verified_at = now();
+        $user->save();
+
+        return $user;
     }
 
     private function failed(string $message = 'Google 로그인에 실패했습니다. 다시 시도해주세요'): RedirectResponse

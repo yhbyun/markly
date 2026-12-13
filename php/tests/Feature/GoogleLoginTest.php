@@ -55,6 +55,21 @@ class GoogleLoginTest extends TestCase
         $this->assertDatabaseCount('users', 1);
     }
 
+    public function test_linking_drops_the_password_of_an_account_whose_email_was_never_verified(): void
+    {
+        // Someone signed up first with the owner's address and a password of their own.
+        $squatter = User::factory()->unverified()->create(['email' => 'person@gmail.com']);
+        $this->google();
+
+        $this->get('/auth/google/callback')->assertRedirect('/');
+
+        $squatter->refresh();
+        $this->assertNull($squatter->password);
+        $this->assertNotNull($squatter->email_verified_at);
+        $this->post('/logout');
+        $this->post('/login', ['email' => 'person@gmail.com', 'password' => 'password'])->assertSessionHasErrors('email');
+    }
+
     public function test_an_unverified_email_never_takes_over_an_existing_account(): void
     {
         User::factory()->create(['email' => 'person@gmail.com']);

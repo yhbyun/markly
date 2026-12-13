@@ -211,3 +211,11 @@ comparison wait until the Go and Rust ports exist.
   not run because it needs the podman API socket): `/up` 200, signup, two bookmarks with titles from the pages,
   both screenshots `ready` with the sandbox on.
 - Not done: a real deploy, TLS, backups of the SQLite volume, the benchmark.
+
+## fix after part-10: Google linking and unverified passwords
+
+Found while building the Go version (its social login docs do this): linking a Google account to an existing
+account whose email this app never verified now removes that account's password and remember token, and marks the
+email verified. Before, someone who signed up first with another person's address kept a working password after
+the owner linked Google (account pre-hijacking). New Google accounts are marked verified too. The part-02 tag
+still points at the old code; the post should show this commit.
