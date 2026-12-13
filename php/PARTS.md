@@ -104,3 +104,19 @@ Docs: Queues (jobs, `afterCommit`, `$tries`, `$timeout`, `failed()`), Processes 
   creating a bookmark in a test never launches Chromium. The job is tested with a mocked `ScreenshotTaker`; the proxy
   is tested as a real process on a real port.
 - Checked end to end: `queue:work` + browser login + two bookmarks → titles, favicons and screenshots on the dashboard.
+
+## part-06: search and cursor pagination
+
+Docs: Pagination (cursor pagination, `cursorPaginate`, `nextCursor()`), Query Builder (`when`, grouped `orWhere`,
+raw expressions with bindings).
+
+- `q` searches title, description and URL with LIKE. `!` escapes `%` and `_` (`like ? escape '!'`) so "100%" is
+  literal; works the same on SQLite, MySQL and PostgreSQL. The OR group is wrapped in `where(fn)` so it can't
+  leak past the `user_id` condition.
+- **Changed from the original:** the list API is cursor-based. `BookmarkList` is now `{items, total, nextCursor}`;
+  the shared frontend sends `cursor` instead of `offset`/`page` and shows "더 보기" while `nextCursor` is set.
+  The original used `offset = items.length` to survive deletes; a cursor survives deletes and inserts by design
+  (test: delete a loaded item, the next page doesn't skip one).
+- Order is `created_at desc, id desc`; the id breaks same-second ties, which a cursor needs to be exact.
+- `total` is a separate `count()` on the same filters (the dashboard shows "북마크 N개").
+- Checked in the browser: 44 bookmarks load as 24 + 20, the button disappears, "100%" finds one.

@@ -22,30 +22,35 @@ class BookmarkController extends Controller
     public function index(Request $request): JsonResponse
     {
         $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:200'],
             'tag' => ['nullable', 'string', 'max:30'],
             'favorite' => ['nullable', 'in:1,true'],
-            'page' => ['integer', 'min:1'],
-            'offset' => ['nullable', 'integer', 'min:0'],
+            'cursor' => ['nullable', 'string'],
             'limit' => ['integer', 'min:1', 'max:100'],
         ]);
-        $page = (int) ($filters['page'] ?? 1);
-        $limit = (int) ($filters['limit'] ?? 24);
-        // Infinite scroll sends the number of items it already has, which stays right after deletes.
-        $offset = (int) ($filters['offset'] ?? ($page - 1) * $limit);
 
         $query = $request->user()->bookmarks()
+            ->when(trim($filters['q'] ?? ''), fn ($query, string $q) => $query->where(function ($query) use ($q) {
+                // "!" escapes LIKE's wildcards, so "100%" means the text "100%".
+                $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $q).'%';
+                foreach (['title', 'description', 'url'] as $column) {
+                    $query->orWhereRaw("{$column} like ? escape '!'", [$pattern]);
+                }
+            }))
             ->when($filters['tag'] ?? null, fn ($query, string $tag) => $query
                 ->whereHas('tags', fn ($tags) => $tags->where('name', mb_strtolower(trim($tag)))))
             ->when($filters['favorite'] ?? null, fn ($query) => $query->where('is_favorite', true));
 
+        // Newest first; the id breaks ties between bookmarks saved in the same second.
+        $page = (clone $query)->with('tags')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->cursorPaginate((int) ($filters['limit'] ?? 24));
+
         return response()->json([
-            'items' => BookmarkResource::collection(
-                (clone $query)->with('tags')->latest()->latest('id')->offset($offset)->limit($limit)->get()
-            ),
+            'items' => BookmarkResource::collection($page->items()),
             'total' => $query->count(),
-            'page' => $page,
-            'limit' => $limit,
-            'offset' => $offset,
+            'nextCursor' => $page->nextCursor()?->encode(),
         ]);
     }
 

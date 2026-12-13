@@ -24,10 +24,10 @@ export type PublicBookmark = Pick<Bookmark, 'url' | 'title' | 'description' | 't
 
 export interface BookmarkList {
     items: Bookmark[];
+    /** Matching bookmarks in all pages. */
     total: number;
-    page: number;
-    limit: number;
-    offset?: number;
+    /** Pass back as `cursor` for the next page; null on the last page. */
+    nextCursor: string | null;
 }
 
 export interface TagCount {
@@ -67,9 +67,8 @@ export interface BookmarkQuery {
     q?: string;
     tag?: string;
     favorite?: boolean;
-    page?: number;
-    /** Overrides `page` on the server: number of items to skip. */
-    offset?: number;
+    /** `nextCursor` of the previous page. */
+    cursor?: string;
     limit?: number;
 }
 
@@ -181,8 +180,7 @@ function toQueryString(query: BookmarkQuery): string {
     if (query.q) params.set('q', query.q);
     if (query.tag) params.set('tag', query.tag);
     if (query.favorite) params.set('favorite', '1');
-    if (query.offset !== undefined) params.set('offset', String(query.offset));
-    else if (query.page) params.set('page', String(query.page));
+    if (query.cursor) params.set('cursor', query.cursor);
     if (query.limit) params.set('limit', String(query.limit));
     const qs = params.toString();
     return qs ? `?${qs}` : '';

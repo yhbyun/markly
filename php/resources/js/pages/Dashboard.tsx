@@ -50,6 +50,7 @@ export default function Dashboard() {
 
     const [items, setItems] = useState<Bookmark[]>([]);
     const [total, setTotal] = useState(0);
+    const [nextCursor, setNextCursor] = useState<string | null>(null);
     const itemsRef = useRef(items);
     itemsRef.current = items;
     const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -71,12 +72,12 @@ export default function Dashboard() {
                 q,
                 tag: tag ?? undefined,
                 favorite: favoriteOnly,
-                page: 1,
                 limit: PAGE_SIZE,
             });
             if (id !== requestId.current) return;
             setItems(res.items);
             setTotal(res.total);
+            setNextCursor(res.nextCursor);
             setStatus('ready');
         } catch {
             if (id === requestId.current) setStatus('error');
@@ -100,6 +101,7 @@ export default function Dashboard() {
     }, [loadTags]);
 
     const loadMore = async () => {
+        if (!nextCursor) return;
         const id = requestId.current;
         setLoadingMore(true);
         try {
@@ -107,8 +109,8 @@ export default function Dashboard() {
                 q,
                 tag: tag ?? undefined,
                 favorite: favoriteOnly,
-                // Offset (not page) stays correct after items were removed from the loaded list.
-                offset: items.length,
+                // The cursor points after the last item loaded: deleting or adding items doesn't shift it.
+                cursor: nextCursor,
                 limit: PAGE_SIZE,
             });
             if (id !== requestId.current) return;
@@ -117,6 +119,7 @@ export default function Dashboard() {
                 return [...prev, ...res.items.filter((b) => !seen.has(b.id))];
             });
             setTotal(res.total);
+            setNextCursor(res.nextCursor);
         } catch (err) {
             toast.show(errorMessage(err, '더 불러오지 못했어요.'), 'error');
         } finally {
@@ -544,7 +547,7 @@ export default function Dashboard() {
                                     />
                                 ))}
                             </div>
-                            {items.length < total && (
+                            {nextCursor !== null && (
                                 <div className="mt-8 flex justify-center">
                                     <button
                                         type="button"

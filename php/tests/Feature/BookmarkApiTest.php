@@ -79,12 +79,39 @@ class BookmarkApiTest extends TestCase
         $this->getJson('/api/bookmarks?favorite=1')->assertJsonPath('total', 1)->assertJsonPath('items.0.id', $new->id);
     }
 
-    public function test_offset_wins_over_page(): void
+    public function test_pages_follow_the_cursor_and_ignore_deletes_in_between(): void
     {
-        Bookmark::factory()->for($this->user)->count(5)->create();
+        $bookmarks = Bookmark::factory()->for($this->user)->count(5)->create(['created_at' => now()]);
+        $newestFirst = $bookmarks->sortByDesc('id')->pluck('id')->values();
 
-        $this->getJson('/api/bookmarks?limit=2&page=2')->assertJsonPath('offset', 2)->assertJsonCount(2, 'items');
-        $this->getJson('/api/bookmarks?limit=2&page=2&offset=4')->assertJsonPath('offset', 4)->assertJsonCount(1, 'items');
+        $first = $this->getJson('/api/bookmarks?limit=2')->assertJsonPath('total', 5);
+        $this->assertSame($newestFirst->take(2)->all(), array_column($first->json('items'), 'id'));
+
+        // Deleting a loaded item would shift an offset by one; a cursor doesn't move.
+        $this->deleteJson('/api/bookmarks/'.$newestFirst[0]);
+
+        $second = $this->getJson('/api/bookmarks?limit=2&cursor='.$first->json('nextCursor'));
+        $this->assertSame($newestFirst->slice(2, 2)->values()->all(), array_column($second->json('items'), 'id'));
+
+        $last = $this->getJson('/api/bookmarks?limit=2&cursor='.$second->json('nextCursor'));
+        $this->assertSame([$newestFirst[4]], array_column($last->json('items'), 'id'));
+        $last->assertJsonPath('nextCursor', null);
+    }
+
+    public function test_search_matches_title_description_and_url_literally(): void
+    {
+        $title = Bookmark::factory()->for($this->user)->create(['title' => 'Eloquent tips', 'description' => null]);
+        $description = Bookmark::factory()->for($this->user)->create(['title' => 'x', 'description' => 'about ELOQUENT']);
+        $url = Bookmark::factory()->for($this->user)->create(['title' => 'y', 'url' => 'https://eloquent.example.com']);
+        $percent = Bookmark::factory()->for($this->user)->create(['title' => '100% coverage']);
+        Bookmark::factory()->for($this->user)->create(['title' => '100 coverage', 'description' => null]);
+        Bookmark::factory()->create(['title' => 'Eloquent elsewhere']); // someone else's
+
+        $ids = fn (string $q) => collect($this->getJson('/api/bookmarks?q='.urlencode($q))->json('items'))->pluck('id')->sort()->values()->all();
+
+        $this->assertSame([$title->id, $description->id, $url->id], $ids('eloquent'));
+        $this->assertSame([$percent->id], $ids('100%'));
+        $this->assertSame([], $ids('_'));
     }
 
     public function test_updating_changes_only_the_fields_sent(): void
