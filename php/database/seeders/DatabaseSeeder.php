@@ -15,11 +15,18 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // User::factory(10)->create();
-
-        User::factory()->create([
+        $user = User::factory()->create([
             'name' => 'Test User',
             'email' => 'test@example.com',
         ]);
+
+        $tags = collect(['laravel', 'php', 'rust', 'go'])
+            ->map(fn (string $name) => $user->tags()->create(['name' => $name]));
+
+        $user->bookmarks()->createMany([
+            ['url' => 'https://laravel.com/docs', 'title' => 'Laravel docs'],
+            ['url' => 'https://laravel.com/rust/docs', 'title' => 'Laravel for Rust docs'],
+            ['url' => 'https://laravel.com/go/docs', 'title' => 'Laravel for Go docs', 'is_favorite' => true],
+        ])->each(fn ($bookmark, $i) => $bookmark->tags()->attach([$tags[0]->id, $tags[$i + 1]->id]));
     }
 }

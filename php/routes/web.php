@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
-});
+// Part 1 only wires the frontend: the forms start working in part 2.
+Route::redirect('/', '/login');
+Route::inertia('/login', 'Login');
+Route::inertia('/signup', 'Signup');
