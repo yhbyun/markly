@@ -47,6 +47,9 @@ class ScreenshotTaker
         try {
             $port = $this->proxyPort($proxy);
             $result = Process::timeout(config('markly.screenshot.timeout'))
+                // Chromium writes settings under XDG_CONFIG_HOME and crashes if it can't: some images
+                // point it at a root-owned /config. Keep everything in this capture's directory.
+                ->env(['XDG_CONFIG_HOME' => $dir, 'XDG_CACHE_HOME' => $dir])
                 ->quietly()
                 ->run([$chromium, ...$this->flags($dir, $port, $asRoot), $url]);
             $this->stopProxy($proxy);
@@ -144,6 +147,8 @@ class ScreenshotTaker
             '--disable-sync',
             '--disable-extensions',
             '--disable-gpu',
+            // Containers often give /dev/shm only 64 MB.
+            '--disable-dev-shm-usage',
             '--no-first-run',
             '--no-default-browser-check',
             '--no-pings',

@@ -50,6 +50,7 @@ class ScreenshotTakerTest extends TestCase
             && in_array('--proxy-server=http://127.0.0.1:4321', $process->command, true)
             && in_array('--proxy-bypass-list=<-loopback>', $process->command, true)
             && in_array('--disable-quic', $process->command, true)
+            && str_starts_with($process->environment['XDG_CONFIG_HOME'], storage_path('app/screenshot-'))
             && end($process->command) === 'https://example.com/page');
     }
 

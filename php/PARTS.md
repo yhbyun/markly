@@ -180,3 +180,34 @@ Tests were written with every part; this part adds the two that tie them togethe
   | Disk | `Storage::fake` | ScreenshotTest, ShareTest, CleanupTest |
   | Real sockets on purpose | Symfony `Process` + `php -S` | SafeFetcherNetworkTest, EgressProxyTest |
 - `php artisan test --parallel` (brianium/paratest): 90 tests, ~5 s; the socket tests dominate.
+
+## part-10: ready to deploy (not deployed)
+
+Docs: Deployment (server requirements, `optimize`, health route `/up`), Configuration (environment), Queues (running
+workers, `--max-time`, pcntl), Task Scheduling (`schedule:work`), Requests (trusted proxies), Octane is not used.
+
+Decided with the user: build and verify the deployment locally; the real deploy and the PHP/Go/Rust performance
+comparison wait until the Go and Rust ports exist.
+
+- `Dockerfile`: Node stage builds the assets; runtime is FrankenPHP on PHP 8.5 (`dunglas/frankenphp:php8.5-trixie`),
+  one binary for web server + PHP, plus `pcntl` (job timeouts), `chromium`, `fonts-noto-cjk` (Korean pages in
+  screenshots). Runs as user `markly` (uid 1000), so Chromium keeps its sandbox.
+- `docker/entrypoint.sh`: makes the storage dirs and the SQLite file on the shared volume, migrates only where
+  `RUN_MIGRATIONS=1` (the web container), runs `php artisan optimize`, then the command.
+- `compose.yaml`: one image, three services: `web` (FrankenPHP `php-server`, health check on `/up`), `queue`
+  (`queue:work --tries=1 --max-time=3600`), `scheduler` (`schedule:work`), one `storage` volume (DB + screenshots).
+- `SecurityHeaders` middleware: nosniff, SAMEORIGIN, referrer policy; in production a CSP with `script-src 'self'`
+  and nothing from Google (the redirect login needs no Google script, unlike the original).
+- **Found while running the containers:**
+  - `upgrade-insecure-requests` on a plain-http deployment makes the browser rewrite our own redirects to https:
+    signup "hung". Now only sent when the request is https; `TRUSTED_PROXIES` lets a TLS proxy in front count.
+    The Rust version sends it unconditionally in production.
+  - Chromium crashed at start (SIGTRAP, crashpad "--database is required") because the FrankenPHP image sets
+    `XDG_CONFIG_HOME=/config`, root-owned. Not the sandbox: `--no-sandbox` crashed too. Fix: run Chromium with
+    `XDG_CONFIG_HOME`/`XDG_CACHE_HOME` in the capture's temp dir. Also `--disable-dev-shm-usage` (64 MB /dev/shm).
+  - Caddy needs `/data/caddy` and `/config/caddy` owned by the non-root user.
+  - Composer in the image needs `unzip`.
+- Verified with podman (3 containers in a pod, shared volume, same env as compose.yaml; `podman compose` itself was
+  not run because it needs the podman API socket): `/up` 200, signup, two bookmarks with titles from the pages,
+  both screenshots `ready` with the sandbox on.
+- Not done: a real deploy, TLS, backups of the SQLite volume, the benchmark.
