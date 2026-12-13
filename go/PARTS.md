@@ -43,3 +43,27 @@ Login (`social.Redirect`, `social.User`, `VerifiedEmail`, `FakeSocial`, `FakeSoc
   pre-hijacking). Markly doesn't verify emails at signup, so this applies. **The PHP version (part 2) keeps the
   password: same hole, to fix there.**
 - `services.Services.GoogleLogin` is read from env in `services.New`; tests flip it on `services.From(client.Context())`.
+
+## part-03: bookmarks CRUD and tags (many to many)
+
+Docs: Handlers (resource packages), Requests (`r.Query[T]`), Validation (`validation.Sometimes`, `rule.Each`,
+`rule.URLSchemes`), Models (`model.Update` with `db.Values`, `FirstOrCreate`, `Latest`, `OrderByDesc`),
+Relationships (`model.Sync`, `WhereHas`, `DoesntHave`, `WithCount` + `model:"count"`), Authorization
+(`auth.Authorize`, `auth.DenyAsNotFound`), Database (`db.Transaction`), Responses (`web.JSON`, `web.Created`,
+`web.NoContent`), Error Handling (`web.Errors{Render}`).
+
+- Same API as PHP. The input structs take camelCase straight from JSON tags (`json:"faviconUrl"`); PHP needed
+  `validationData()` to rename keys.
+- PATCH uses `validation.Sometimes[T]` passed directly into `db.Values`: missing fields are skipped by the framework.
+- The favorite toggle is its own resource package (`handlers/favorites`, `Store`), as the app's guide asks for
+  non-CRUD verbs.
+- `BookmarkResource` (camelCase) lives with the model; `ManageBookmark` returns `auth.DenyAsNotFound()`.
+- 404s under `/api/bookmarks/` are rendered with the Korean message in `renderError` (`bootstrap/app.go`).
+- **Differences found:**
+  - The default input middleware turns `""` inside a list into `null`, so `[]string` failed "tags.3 is required";
+    tags are `[]*string` and nulls are skipped. (PHP's ConvertEmptyStringsToNull also nulls them, but the PHP code
+    filtered non-strings before validating.)
+  - `WithCount` fills a non-column field, so the query can't `OrderByDesc("bookmarks_count")` (it panics with
+    "no column"); the handler sorts the counts in Go.
+  - `client.ActingAs(&user)` returns a new client; it doesn't change the one you have.
+- Listing returns every bookmark with `nextCursor: null` for now: search and cursor paging come in part 6.

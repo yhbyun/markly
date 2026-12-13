@@ -9,9 +9,12 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"app/handlers/bookmarks"
+	"app/handlers/favorites"
 	"app/handlers/registrations"
 	"app/handlers/sessions"
 	"app/handlers/sociallogin"
+	"app/handlers/tags"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
@@ -31,6 +34,17 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
 		route.Inertia("/", "Dashboard").Name("home")
 		route.Post("/logout", sessions.Destroy)
+
+		// JSON API for the dashboard, on the same session and CSRF protection as the pages...
+		route.Prefix("/api").Group(func(route *routing.Router) {
+			route.Get("/bookmarks", bookmarks.Index)
+			route.Post("/bookmarks", bookmarks.Store).Middleware(middleware.ThrottlePerMinute(60))
+			route.Get("/bookmarks/{bookmark}", bookmarks.Show)
+			route.Patch("/bookmarks/{bookmark}", bookmarks.Update)
+			route.Delete("/bookmarks/{bookmark}", bookmarks.Destroy)
+			route.Post("/bookmarks/{bookmark}/favorite", favorites.Store)
+			route.Get("/tags", tags.Index)
+		})
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

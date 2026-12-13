@@ -1,6 +1,9 @@
 package bootstrap
 
 import (
+	"net/http"
+	"strings"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -50,7 +53,18 @@ func Options() laravel.Options {
 		Jobs:      jobs.All,
 
 		Services: laravel.BuildServices(services.New),
+
+		Errors: web.Errors{Render: renderError},
 	}
+}
+
+// renderError gives the dashboard a message it can show: an unknown id and someone else's get the same words...
+func renderError(r *web.Request, err error) *web.Response {
+	if web.StatusOf(err) == http.StatusNotFound && strings.HasPrefix(r.URL.Path, "/api/bookmarks/") {
+		return web.JSON(map[string]string{"message": "북마크를 찾을 수 없습니다"}).WithStatus(http.StatusNotFound)
+	}
+
+	return nil
 }
 
 // Matches SharedProps in resources/js/types.ts...

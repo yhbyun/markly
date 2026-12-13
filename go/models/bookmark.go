@@ -1,6 +1,11 @@
 package models
 
-import "time"
+import (
+	"context"
+	"time"
+
+	"go.laravel.com/auth"
+)
 
 type Bookmark struct {
 	ID              int64     `json:"id"`
@@ -19,4 +24,54 @@ type Bookmark struct {
 
 	User *User `json:"user,omitzero" model:"belongs_to"`
 	Tags []Tag `json:"tags,omitzero" model:"belongs_to_many"`
+}
+
+// BookmarkResource is a bookmark as the frontend reads it (Bookmark in resources/js/api.ts)...
+type BookmarkResource struct {
+	ID              int64     `json:"id"`
+	URL             string    `json:"url"`
+	Title           string    `json:"title"`
+	Description     *string   `json:"description"`
+	ThumbnailURL    *string   `json:"thumbnailUrl"`
+	ThumbnailStatus string    `json:"thumbnailStatus"`
+	FaviconURL      *string   `json:"faviconUrl"`
+	Tags            []string  `json:"tags"`
+	IsFavorite      bool      `json:"isFavorite"`
+	IsPublic        bool      `json:"isPublic"`
+	ShareURL        *string   `json:"shareUrl"`
+	CreatedAt       time.Time `json:"createdAt"`
+	UpdatedAt       time.Time `json:"updatedAt"`
+}
+
+// Resource needs the tags loaded...
+func (b Bookmark) Resource() BookmarkResource {
+	tags := make([]string, 0, len(b.Tags))
+	for _, tag := range b.Tags {
+		tags = append(tags, tag.Name)
+	}
+
+	return BookmarkResource{
+		ID:              b.ID,
+		URL:             b.URL,
+		Title:           b.Title,
+		Description:     b.Description,
+		ThumbnailStatus: b.ThumbnailStatus,
+		FaviconURL:      b.FaviconURL,
+		Tags:            tags,
+		IsFavorite:      b.IsFavorite,
+		IsPublic:        b.IsPublic,
+		CreatedAt:       b.CreatedAt.UTC(),
+		UpdatedAt:       b.UpdatedAt.UTC(),
+	}
+}
+
+// ManageBookmark answers 404 for someone else's bookmark, like a missing one: a 403 would tell the caller the id exists...
+func ManageBookmark(bookmark *Bookmark) auth.Ability[User] {
+	return func(_ context.Context, user *User) error {
+		if user.ID != bookmark.UserID {
+			return auth.DenyAsNotFound()
+		}
+
+		return nil
+	}
 }
