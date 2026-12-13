@@ -22,3 +22,24 @@ Docs: Database (SQLite), Migrations, Schema Builder, Models (struct tags, defaul
 - `factory.For("user", User)` needs a `belongs_to` field on the model: `Tag` without `User *User` panics at init.
 - Shared props come from `share` in `bootstrap/app.go`; `googleLogin` comes from the services struct (filled in part 2).
 - The skeleton's `/api/version` route and Welcome page are gone.
+
+## part-02: authentication (session + Google)
+
+Docs: Authentication (`auth.Validate`, `auth.Login`, `auth.Logout`, `RedirectIfAuthenticated`, `Authenticate`, route
+names `login`/`home`), Validation (rule `.Message`, `rule.Message(...)`, `transform:"lowercase"`, `rule.Password`,
+`hash.Password`, `model.Unique`), Hashing (`hash.Make`), Rate Limiting (`middleware.ThrottlePerMinute`), Social
+Login (`social.Redirect`, `social.User`, `VerifiedEmail`, `FakeSocial`, `FakeSocialDenied`), Responses (`WithError`).
+
+- Same behaviour as PHP. `auth.Attempt` would answer "These credentials do not match our records.", so the handler
+  calls `auth.Validate` + `auth.Login` to give the Korean message with `web.Invalid`.
+- Korean messages sit on each rule (`rule.Required.Message(...)`), not in a separate `messages()` map as in PHP.
+  Trimming is done by the default middleware; `transform:"lowercase"` lowercases before `model.Unique` runs.
+- `hash.Password` limits passwords to bcrypt's 72 bytes (PHP's `Password::min(8)` doesn't).
+- Google login is first-party: `go.laravel.com/auth/social`, no package to install (PHP needs Socialite).
+  Fakes: `client.FakeSocial(social.Google, &social.Profile{...})`, `FakeSocialDenied`.
+- **Security difference found in the Go docs:** linking a Google account to an existing account whose email this
+  app never verified removes that account's password and marks the email verified. Otherwise someone who signed up
+  first with another person's address keeps a working password after the owner links Google (account
+  pre-hijacking). Markly doesn't verify emails at signup, so this applies. **The PHP version (part 2) keeps the
+  password: same hole, to fix there.**
+- `services.Services.GoogleLogin` is read from env in `services.New`; tests flip it on `services.From(client.Context())`.
