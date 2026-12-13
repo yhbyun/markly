@@ -1,6 +1,7 @@
 package bookmarks
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -22,14 +23,18 @@ import (
 const maxTags = 10
 
 type Filters struct {
+	Q        string `json:"q"`
 	Tag      string `json:"tag"`
 	Favorite string `json:"favorite"`
+	Limit    int    `json:"limit"`
 }
 
 func (f *Filters) Rules() validation.Rules {
 	return validation.For(f,
+		rule.Field(&f.Q, rule.Max(200)),
 		rule.Field(&f.Tag, rule.Max(30)),
 		rule.Field(&f.Favorite, rule.In("", "1", "true")),
+		rule.Field(&f.Limit, rule.Min(0), rule.Max(100)),
 	)
 }
 
@@ -95,6 +100,16 @@ func Index(r *web.Request) *web.Response {
 	}
 
 	query := model.Query[models.Bookmark]().Where("user_id", "=", models.CurrentUser(r).ID)
+	if q := strings.TrimSpace(filters.Q); q != "" {
+		// "!" escapes LIKE's wildcards, so "100%" means the text "100%"; the group keeps the ORs
+		// inside the user's rows...
+		pattern := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(q) + "%"
+		query = query.WhereGroup(func(q *model.Builder[models.Bookmark]) *model.Builder[models.Bookmark] {
+			return q.WhereRaw("title like ? escape '!'", pattern).
+				OrWhereRaw("description like ? escape '!'", pattern).
+				OrWhereRaw("url like ? escape '!'", pattern)
+		})
+	}
 	if tag := strings.ToLower(strings.TrimSpace(filters.Tag)); tag != "" {
 		query = query.WhereHas("tags", func(q *model.Builder[models.Tag]) *model.Builder[models.Tag] {
 			return q.Where("name", "=", tag)
@@ -104,18 +119,27 @@ func Index(r *web.Request) *web.Response {
 		query = query.Where("is_favorite", "=", true)
 	}
 
-	bookmarks, err := query.With("tags").Latest("created_at").OrderByDesc("id").Get(r)
+	total, err := query.Count(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	items := make([]models.BookmarkResource, 0, len(bookmarks))
-	for _, bookmark := range bookmarks {
-		items = append(items, bookmark.Resource())
+	// Newest first; the id breaks ties between bookmarks saved in the same instant...
+	page, err := query.With("tags").Latest("created_at").OrderByDesc("id").CursorPaginate(r, r.Page(cmp.Or(filters.Limit, 24)))
+	if err != nil {
+		return web.Fail(err)
 	}
 
-	// Search and paging come in part 6...
-	return web.JSON(map[string]any{"items": items, "total": len(items), "nextCursor": nil})
+	items := make([]models.BookmarkResource, 0, len(page.Items()))
+	for _, bookmark := range page.Items() {
+		items = append(items, bookmark.Resource())
+	}
+	var nextCursor *string
+	if next := page.NextCursor(); !next.IsZero() {
+		nextCursor = new(next.String())
+	}
+
+	return web.JSON(map[string]any{"items": items, "total": total, "nextCursor": nextCursor})
 }
 
 func Show(r *web.Request) *web.Response {

@@ -113,3 +113,17 @@ Docs: Queues (jobs, `jobs.All`, `JobOptions`, `Failed`, dispatching inside trans
   test that creates a bookmark). The job is tested with `client.Attempt` and `processtest` writing the JPEG where
   `--screenshot=` points; the proxy is real in those tests. `client.Disk("local")`: the default disk needs its name.
 - Checked end to end with `queue:work`: two bookmarks, two screenshots, `ready`.
+
+## part-06: search and cursor pagination
+
+Docs: Pagination (`CursorPaginate`, `r.Page`, `NextCursor`), Query Builder (`WhereGroup`, `WhereRaw`/`OrWhereRaw`,
+`WhereLike`), Models (`Count`).
+
+- Same API as PHP: `{items, total, nextCursor}`, `cursor` and `limit` query parameters.
+- `CursorPaginate(r, r.Page(limit))` reads the `cursor` parameter itself. `NextCursor()` returns a zero value at the
+  end (checked with `IsZero`), sent as `null`.
+- Search uses `WhereRaw("... like ? escape '!'")` inside `WhereGroup`. `WhereLike` exists and is case-insensitive
+  on every database, but it doesn't escape `%`/`_` in the user's text, so "100%" would match "100 coverage".
+- Ordering: `Latest("created_at").OrderByDesc("id")`. Go's timestamps carry microseconds, so same-second ties are
+  rarer than in PHP's second-precision `created_at`, but the id is still the guarantee a cursor needs.
+- Checked in the browser: 44 bookmarks as 24 + 20, the button disappears, "100%" finds one.
