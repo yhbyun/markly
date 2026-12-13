@@ -6,7 +6,7 @@ import { GoogleButton } from '../components/GoogleButton';
 import { Spinner } from '../components/Spinner';
 
 export default function Login() {
-    const { email, setEmail, password, setPassword, error, busy, submit, google } = useAuthForm('/login');
+    const { email, setEmail, password, setPassword, error, busy, submit } = useAuthForm('/login');
 
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
@@ -62,7 +62,7 @@ export default function Login() {
                     로그인
                 </button>
             </form>
-            <GoogleButton text="signin_with" onCredential={google} />
+            <GoogleButton label="Google로 로그인" />
             <p className="mt-6 text-center text-sm text-zinc-500">
                 아직 계정이 없나요?{' '}
                 <Link href="/signup" className="font-semibold text-indigo-600 hover:underline dark:text-indigo-400">

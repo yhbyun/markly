@@ -8,7 +8,7 @@ import { Spinner } from '../components/Spinner';
 const MIN_PASSWORD = 8;
 
 export default function Signup() {
-    const { email, setEmail, password, setPassword, name, setName, error, setError, busy, submit, google } =
+    const { email, setEmail, password, setPassword, name, setName, error, setError, busy, submit } =
         useAuthForm('/signup');
 
     const handleSubmit = (e: FormEvent) => {
@@ -87,7 +87,7 @@ export default function Signup() {
                     가입하기
                 </button>
             </form>
-            <GoogleButton text="signup_with" onCredential={google} />
+            <GoogleButton label="Google로 가입하기" />
             <p className="mt-6 text-center text-sm text-zinc-500">
                 이미 계정이 있나요?{' '}
                 <Link href="/login" className="font-semibold text-indigo-600 hover:underline dark:text-indigo-400">

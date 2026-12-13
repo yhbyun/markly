@@ -10,5 +10,6 @@ export interface SharedProps {
     [key: string]: unknown;
     name: string;
     auth: { user: User | null };
-    googleClientId: string | null;
+    /** Whether the server has Google OAuth credentials. */
+    googleLogin: boolean;
 }

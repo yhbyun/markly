@@ -14,7 +14,8 @@ class FrontendTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Login')
                 ->where('name', config('app.name'))
-                ->where('auth.user', null));
+                ->where('auth.user', null)
+                ->has('googleLogin'));
     }
 
     public function test_the_home_page_sends_guests_to_login(): void

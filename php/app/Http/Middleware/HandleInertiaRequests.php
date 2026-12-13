@@ -41,7 +41,7 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $request->user()?->summary(),
             ],
-            'googleClientId' => config('services.google.client_id'),
+            'googleLogin' => filled(config('services.google.client_id')) && filled(config('services.google.client_secret')),
         ];
     }
 }

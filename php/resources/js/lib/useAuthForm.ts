@@ -1,4 +1,4 @@
-import { router, useForm, usePage } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 type Fields = { email: string; password: string; name: string };
@@ -12,7 +12,6 @@ function firstError(errors: Record<string, unknown> | undefined): string | null 
 export function useAuthForm(action: '/login' | '/signup') {
     const form = useForm<Fields>({ email: '', password: '', name: '' });
     const page = usePage<{ errors?: Record<string, unknown> }>();
-    const [googleBusy, setGoogleBusy] = useState(false);
     const [localError, setLocalError] = useState<string | null>(null);
 
     return {
@@ -22,21 +21,13 @@ export function useAuthForm(action: '/login' | '/signup') {
         setPassword: (value: string) => form.setData('password', value),
         name: form.data.name,
         setName: (value: string) => form.setData('name', value),
-        busy: form.processing || googleBusy,
+        busy: form.processing,
         error: localError ?? firstError(form.errors) ?? firstError(page.props.errors),
         setError: setLocalError,
         submit: () => {
             setLocalError(null);
             form.transform((data) => ({ ...data, email: data.email.trim(), name: data.name.trim() || null }));
             form.post(action, { onError: () => form.reset('password') });
-        },
-        google: (credential: string) => {
-            setLocalError(null);
-            router.post(
-                '/auth/google',
-                { credential },
-                { onStart: () => setGoogleBusy(true), onFinish: () => setGoogleBusy(false) },
-            );
         },
     };
 }
