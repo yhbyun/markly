@@ -15,6 +15,13 @@ class Bookmark extends Model
     /** @use HasFactory<BookmarkFactory> */
     use HasFactory;
 
+    /** The column defaults, so a model fresh from create() has them too. */
+    protected $attributes = [
+        'thumbnail_status' => 'none',
+        'is_favorite' => false,
+        'is_public' => false,
+    ];
+
     protected function casts(): array
     {
         return [

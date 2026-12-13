@@ -1,0 +1,126 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Bookmarks\StoreBookmarkRequest;
+use App\Http\Requests\Bookmarks\UpdateBookmarkRequest;
+use App\Http\Resources\BookmarkResource;
+use App\Models\Bookmark;
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+
+class BookmarkController extends Controller
+{
+    public function index(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'tag' => ['nullable', 'string', 'max:30'],
+            'favorite' => ['nullable', 'in:1,true'],
+            'page' => ['integer', 'min:1'],
+            'offset' => ['nullable', 'integer', 'min:0'],
+            'limit' => ['integer', 'min:1', 'max:100'],
+        ]);
+        $page = (int) ($filters['page'] ?? 1);
+        $limit = (int) ($filters['limit'] ?? 24);
+        // Infinite scroll sends the number of items it already has, which stays right after deletes.
+        $offset = (int) ($filters['offset'] ?? ($page - 1) * $limit);
+
+        $query = $request->user()->bookmarks()
+            ->when($filters['tag'] ?? null, fn ($query, string $tag) => $query
+                ->whereHas('tags', fn ($tags) => $tags->where('name', mb_strtolower(trim($tag)))))
+            ->when($filters['favorite'] ?? null, fn ($query) => $query->where('is_favorite', true));
+
+        return response()->json([
+            'items' => BookmarkResource::collection(
+                (clone $query)->with('tags')->latest()->latest('id')->offset($offset)->limit($limit)->get()
+            ),
+            'total' => $query->count(),
+            'page' => $page,
+            'limit' => $limit,
+            'offset' => $offset,
+        ]);
+    }
+
+    public function show(Bookmark $bookmark): BookmarkResource
+    {
+        Gate::authorize('manage', $bookmark);
+
+        return new BookmarkResource($bookmark->load('tags'));
+    }
+
+    public function store(StoreBookmarkRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        $user = $request->user();
+
+        $bookmark = DB::transaction(function () use ($user, $data) {
+            $bookmark = $user->bookmarks()->create([
+                ...Arr::except($data, 'tags'),
+                // Part 4 fills a missing title from the page itself.
+                'title' => filled($data['title'] ?? null) ? $data['title'] : $data['url'],
+            ]);
+            $this->syncTags($user, $bookmark, $data['tags'] ?? []);
+
+            return $bookmark;
+        });
+
+        return (new BookmarkResource($bookmark->load('tags')))->response()->setStatusCode(201);
+    }
+
+    public function update(UpdateBookmarkRequest $request, Bookmark $bookmark): BookmarkResource
+    {
+        Gate::authorize('manage', $bookmark);
+        $data = $request->validated();
+
+        DB::transaction(function () use ($request, $bookmark, $data) {
+            $bookmark->update(Arr::except($data, 'tags'));
+
+            if (array_key_exists('tags', $data)) {
+                $this->syncTags($request->user(), $bookmark, $data['tags']);
+            }
+        });
+
+        return new BookmarkResource($bookmark->load('tags'));
+    }
+
+    public function destroy(Request $request, Bookmark $bookmark): Response
+    {
+        Gate::authorize('manage', $bookmark);
+
+        DB::transaction(function () use ($request, $bookmark) {
+            $bookmark->delete();
+            $this->deleteUnusedTags($request->user());
+        });
+
+        return response()->noContent();
+    }
+
+    public function toggleFavorite(Bookmark $bookmark): BookmarkResource
+    {
+        Gate::authorize('manage', $bookmark);
+
+        $bookmark->update(['is_favorite' => ! $bookmark->is_favorite]);
+
+        return new BookmarkResource($bookmark->load('tags'));
+    }
+
+    /** @param  list<string>  $names */
+    private function syncTags(User $user, Bookmark $bookmark, array $names): void
+    {
+        $ids = collect($names)->map(fn (string $name) => $user->tags()->firstOrCreate(['name' => $name])->id);
+
+        $bookmark->tags()->sync($ids);
+        $this->deleteUnusedTags($user);
+    }
+
+    private function deleteUnusedTags(User $user): void
+    {
+        $user->tags()->whereDoesntHave('bookmarks')->delete();
+    }
+}

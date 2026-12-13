@@ -5,6 +5,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -24,4 +25,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+
+        // The dashboard shows the message: an unknown id gets the same words as someone else's.
+        $exceptions->render(function (NotFoundHttpException $e, Request $request) {
+            if ($request->is('api/bookmarks/*')) {
+                return response()->json(['message' => '북마크를 찾을 수 없습니다'], 404);
+            }
+        });
     })->create();

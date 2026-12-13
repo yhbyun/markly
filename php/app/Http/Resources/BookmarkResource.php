@@ -1,0 +1,31 @@
+<?php
+
+namespace App\Http\Resources;
+
+use App\Models\Bookmark;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/** @mixin Bookmark */
+class BookmarkResource extends JsonResource
+{
+    /** Matches `Bookmark` in resources/js/api.ts. */
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'url' => $this->url,
+            'title' => $this->title,
+            'description' => $this->description,
+            'thumbnailUrl' => null,
+            'thumbnailStatus' => $this->thumbnail_status,
+            'faviconUrl' => $this->favicon_url,
+            'tags' => $this->tags->pluck('name'),
+            'isFavorite' => $this->is_favorite,
+            'isPublic' => $this->is_public,
+            'shareUrl' => null,
+            'createdAt' => $this->created_at->toIso8601ZuluString('millisecond'),
+            'updatedAt' => $this->updated_at->toIso8601ZuluString('millisecond'),
+        ];
+    }
+}

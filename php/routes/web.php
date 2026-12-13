@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\BookmarkController;
+use App\Http\Controllers\Api\TagController;
 use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\Auth\RegistrationController;
 use App\Http\Controllers\Auth\SessionController;
@@ -21,4 +23,15 @@ Route::middleware('guest')->group(function () {
 Route::middleware('auth')->group(function () {
     Route::inertia('/', 'Dashboard');
     Route::post('/logout', [SessionController::class, 'destroy']);
+
+    // JSON API for the dashboard, on the same session and CSRF protection as the pages.
+    Route::prefix('api')->group(function () {
+        Route::get('/bookmarks', [BookmarkController::class, 'index']);
+        Route::post('/bookmarks', [BookmarkController::class, 'store'])->middleware('throttle:60,1');
+        Route::get('/bookmarks/{bookmark}', [BookmarkController::class, 'show']);
+        Route::patch('/bookmarks/{bookmark}', [BookmarkController::class, 'update']);
+        Route::delete('/bookmarks/{bookmark}', [BookmarkController::class, 'destroy']);
+        Route::post('/bookmarks/{bookmark}/favorite', [BookmarkController::class, 'toggleFavorite']);
+        Route::get('/tags', [TagController::class, 'index']);
+    });
 });
