@@ -152,3 +152,31 @@ Queues (pruning failed jobs), File Storage (`files`, `lastModified`, `delete`).
 - `queue:prune-failed --hours=168` daily: Laravel's own command.
 - Production needs one cron line, `* * * * * php artisan schedule:run`; locally `php artisan schedule:work`.
 - The Inspire example command from the skeleton is gone.
+
+## part-09: testing with fakes
+
+Docs: Testing (HTTP tests, console tests, parallel testing), Mocking, HTTP Client (faking, stray requests),
+Processes (faking, `describe`, `assertRan`, stray processes), Queues (`Queue::fake`, sync driver), File Storage
+(`Storage::fake`), Socialite (`Socialite::fake`), Inertia (`assertInertia`).
+
+Tests were written with every part; this part adds the two that tie them together and takes stock.
+
+- `ScreenshotTakerTest`: the whole screenshot pipeline without Chromium. `Process::fake` answers the egress proxy
+  with `describe()->output("PORT 4321\n...")` and the browser with a closure that writes the JPEG to the path in its
+  `--screenshot=` flag. Asserts the flags that keep Chromium inside the proxy, and that an internal URL never starts
+  a process (`assertNothingRan`).
+- `FullFlowTest`: sign up → save a page (title from a faked page) → screenshot job runs inline (`queue.default=sync`)
+  → thumbnail served → share → logged-out visitor sees it. Every outside dependency faked.
+- **Found by faking:** `ScreenshotTaker` typed the proxy as `Illuminate\Process\InvokedProcess`; the fake returns
+  `FakeInvokedProcess`. Typed by the contract now, which has no `stop()`, so the proxy is stopped with
+  `signal(15)` + `wait()`.
+- The fakes in use, by outside dependency:
+  | Dependency | Fake | Where |
+  | --- | --- | --- |
+  | Web pages | `Http::fake`, `preventStrayRequests` (base TestCase) | PageMetaApiTest, FullFlowTest |
+  | Google | `Socialite::fake` | GoogleLoginTest |
+  | Chromium + proxy | `Process::fake`, `preventStrayProcesses` (base TestCase) | ScreenshotTakerTest, FullFlowTest |
+  | Queue | `QUEUE_CONNECTION=null` (phpunit.xml), `Queue::fake`, sync per test | ScreenshotTest, FullFlowTest |
+  | Disk | `Storage::fake` | ScreenshotTest, ShareTest, CleanupTest |
+  | Real sockets on purpose | Symfony `Process` + `php -S` | SafeFetcherNetworkTest, EgressProxyTest |
+- `php artisan test --parallel` (brianium/paratest): 90 tests, ~5 s; the socket tests dominate.

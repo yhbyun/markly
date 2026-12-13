@@ -4,7 +4,7 @@ namespace App\Services\Screenshots;
 
 use App\Support\Fetch\AddressPolicy;
 use App\Support\Fetch\BlockedUrl;
-use Illuminate\Process\InvokedProcess;
+use Illuminate\Contracts\Process\InvokedProcess;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
@@ -49,7 +49,7 @@ class ScreenshotTaker
             $result = Process::timeout(config('markly.screenshot.timeout'))
                 ->quietly()
                 ->run([$chromium, ...$this->flags($dir, $port, $asRoot), $url]);
-            $proxy->stop(1);
+            $this->stopProxy($proxy);
 
             $log = $proxy->output();
             if (str_contains($log, "\nBLOCKED {$host}\n")) {
@@ -74,9 +74,7 @@ class ScreenshotTaker
             // Timeouts and process errors.
             throw new ScreenshotFailed($e->getMessage(), previous: $e);
         } finally {
-            if ($proxy->running()) {
-                $proxy->stop(1);
-            }
+            $this->stopProxy($proxy);
             File::deleteDirectory($dir);
         }
     }
@@ -101,6 +99,15 @@ class ScreenshotTaker
             '--max-bytes='.config('markly.screenshot.max_bytes'),
             '--max-sockets='.config('markly.screenshot.max_sockets'),
         ]);
+    }
+
+    /** The contract has no stop(): SIGTERM (15) ends the PHP process, then collect its output. */
+    private function stopProxy(InvokedProcess $proxy): void
+    {
+        if ($proxy->running()) {
+            $proxy->signal(15);
+            $proxy->wait();
+        }
     }
 
     private function proxyPort(InvokedProcess $proxy): int
