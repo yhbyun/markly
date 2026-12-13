@@ -8,6 +8,7 @@ use App\Http\Requests\Bookmarks\UpdateBookmarkRequest;
 use App\Http\Resources\BookmarkResource;
 use App\Models\Bookmark;
 use App\Models\User;
+use App\Services\PageMetaReader;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -54,16 +55,22 @@ class BookmarkController extends Controller
         return new BookmarkResource($bookmark->load('tags'));
     }
 
-    public function store(StoreBookmarkRequest $request): JsonResponse
+    public function store(StoreBookmarkRequest $request, PageMetaReader $reader): JsonResponse
     {
         $data = $request->validated();
         $user = $request->user();
 
+        // No title: ask the page. A field the user sent (even as null) wins over the page.
+        if (blank($data['title'] ?? null)) {
+            $meta = rescue(fn () => $reader->read($data['url']), report: false);
+            $data['title'] = $meta?->title;
+            $data += array_filter(['description' => $meta?->description, 'favicon_url' => $meta?->faviconUrl]);
+        }
+
         $bookmark = DB::transaction(function () use ($user, $data) {
             $bookmark = $user->bookmarks()->create([
                 ...Arr::except($data, 'tags'),
-                // Part 4 fills a missing title from the page itself.
-                'title' => filled($data['title'] ?? null) ? $data['title'] : $data['url'],
+                'title' => filled($data['title']) ? $data['title'] : $data['url'],
             ]);
             $this->syncTags($user, $bookmark, $data['tags'] ?? []);
 

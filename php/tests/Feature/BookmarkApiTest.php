@@ -52,12 +52,6 @@ class BookmarkApiTest extends TestCase
             ->assertJsonStructure(['id', 'description', 'thumbnailUrl', 'createdAt', 'updatedAt']);
     }
 
-    public function test_a_missing_title_falls_back_to_the_url_for_now(): void
-    {
-        $this->postJson('/api/bookmarks', ['url' => 'https://example.com'])
-            ->assertCreated()
-            ->assertJsonPath('title', 'https://example.com');
-    }
 
     public function test_validation_messages_are_korean(): void
     {

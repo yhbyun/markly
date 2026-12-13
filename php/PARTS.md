@@ -52,3 +52,30 @@ Eloquent Relationships (`belongsToMany`, `sync`, `whereHas`, `whereDoesntHave`, 
 - Listing: newest first, `tag` and `favorite` filters, `offset` (infinite scroll) wins over `page`. Search (`q`) comes in part 6.
 - `Bookmark::$attributes` mirrors the column defaults so a freshly created model serializes `thumbnailStatus: none`.
 - Not yet: title from the page (part 4), screenshots (part 5), share links (part 7). Until then a missing title is the URL.
+
+## part-04: page metadata and SSRF defence
+
+Docs: HTTP Client (options, timeouts, `withoutRedirecting`, faking, `preventStrayRequests`), Rate Limiting.
+Outside Laravel: Guzzle request options (`sink`, `on_headers`, `progress`, `protocols`, `proxy`, `curl`),
+PHP 8.4 `CURLOPT_PREREQFUNCTION`, PHP 8.4 `Dom\HTMLDocument`, PHP 8.5 `Uri\WhatWg\Url`.
+
+- `POST /api/meta` (30/min per user) and `store` without a title both read the page: title, description, preview
+  image, favicon. A field the user sent, even as null, wins over the page.
+- `AddressPolicy`: http(s) only, no credentials, ports 80/443/8080/8443, the same blocked IPv4/IPv6 ranges as Go and
+  Rust (`IpUtils::checkIp`), `localhost` names rejected up front.
+- `SafeFetcher`: the connect-time check is `CURLOPT_PREREQFUNCTION`, which receives the IP curl actually connected to,
+  so names that resolve to loopback (`localhost.`, `127.0.0.1.nip.io`) and DNS rebinding are caught. It runs after
+  the TCP connect and before the request is sent (Go's `Dialer.Control` runs before connect; reqwest's resolver
+  runs only for names). Proven in `SafeFetcherNetworkTest` against a real local server that must see no request.
+- Redirects are followed by hand (max 3) and every hop is checked again.
+- **Gotchas found while building:**
+  - `stream => true` makes Guzzle use its PHP stream handler, which ignores curl options: the IP check would not run.
+    Guzzle 8 throws on that combination; older versions would have dropped the check silently. So: no `stream`;
+    the size cap is the `progress` callback (returning true aborts), `on_headers` keeps the headers and a `sink`
+    stream keeps the bytes that arrived. Laravel throws the response away on an aborted transfer.
+  - Guzzle 8 refuses curl options it manages itself (`CURLOPT_PROTOCOLS_STR`, `CURLOPT_NOPROXY`): use the
+    `protocols` and `proxy` request options. `proxy` with `no => ['*']` also ignores `HTTP(S)_PROXY`.
+  - `Uri\WhatWg\Url::getUsername()` is null, not '', when absent.
+- `markly.fetch.trusted_ips` (empty by default) lets the network test talk to a local server.
+- `Tests\TestCase` calls `Http::preventStrayRequests()`: a part-3 test had been hitting example.com for real.
+- Charset: header, then `<meta charset>`, converted with `mb_convert_encoding` (EUC-KR test).

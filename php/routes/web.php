@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\BookmarkController;
+use App\Http\Controllers\Api\PageMetaController;
 use App\Http\Controllers\Api\TagController;
 use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\Auth\RegistrationController;
@@ -33,5 +34,6 @@ Route::middleware('auth')->group(function () {
         Route::delete('/bookmarks/{bookmark}', [BookmarkController::class, 'destroy']);
         Route::post('/bookmarks/{bookmark}/favorite', [BookmarkController::class, 'toggleFavorite']);
         Route::get('/tags', [TagController::class, 'index']);
+        Route::post('/meta', [PageMetaController::class, 'store'])->middleware('throttle:30,1');
     });
 });
