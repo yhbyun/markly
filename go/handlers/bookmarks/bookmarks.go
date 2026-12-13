@@ -8,10 +8,12 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/storage"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/models"
 	"app/services"
 	"app/support/pagemeta"
@@ -159,8 +161,11 @@ func Store(r *web.Request) *web.Response {
 		if err := model.Create(ctx, &bookmark); err != nil {
 			return err
 		}
+		if err := syncTags(ctx, user.ID, &bookmark, tags); err != nil {
+			return err
+		}
 
-		return syncTags(ctx, user.ID, &bookmark, tags)
+		return actions.QueueScreenshot(ctx, &bookmark)
 	})
 	if err != nil {
 		return web.Fail(err)
@@ -178,6 +183,7 @@ func Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	oldURL := bookmark.URL
 	names, sentTags := form.Tags.Get()
 	tags, invalid := checkedTags(names)
 	if invalid != nil {
@@ -192,11 +198,20 @@ func Update(r *web.Request) *web.Response {
 			"favicon_url": form.FaviconURL,
 			"is_favorite": form.IsFavorite,
 		})
-		if err != nil || !sentTags {
+		if err != nil {
 			return err
 		}
+		if sentTags {
+			if err := syncTags(ctx, bookmark.UserID, &bookmark, tags); err != nil {
+				return err
+			}
+		}
+		// A new URL is a new page: the old screenshot is wrong now...
+		if newURL, sent := form.URL.Get(); sent && newURL != oldURL {
+			return actions.QueueScreenshot(ctx, &bookmark)
+		}
 
-		return syncTags(ctx, bookmark.UserID, &bookmark, tags)
+		return nil
 	})
 	if err != nil {
 		return web.Fail(err)
@@ -220,6 +235,9 @@ func Destroy(r *web.Request) *web.Response {
 	})
 	if err != nil {
 		return web.Fail(err)
+	}
+	if bookmark.ThumbnailPath != nil {
+		_ = storage.Delete(r, *bookmark.ThumbnailPath)
 	}
 
 	return web.NoContent()

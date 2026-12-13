@@ -90,3 +90,26 @@ Outside Laravel: `net.Dialer.Control`, `golang.org/x/net/html` (+ `html/charset`
   `ConnectTimeout`, which is why it passed. A test with a real socket is the only kind that sees this.
 - `store` without a title reads the page; `description`/`faviconUrl` are `Sometimes` so a field sent as null wins.
 - Live check against `/api/meta`: the 7 internal targets blocked, public pages read, redirects followed.
+
+## part-05: queued screenshots
+
+Docs: Queues (jobs, `jobs.All`, `JobOptions`, `Failed`, dispatching inside transactions, `queuetest`,
+`client.Attempt`), Processes (`process.Timeout(...).Env(...).EnsureSuccessful().Run`, `processtest.AnswerFunc`,
+`AssertRanWhere`), File Storage (`storage.Put`/`Delete`, `web.DiskFile`, `laraveltest.FakeDisk`), Routing
+(`routing.Matches`), services in jobs (`services.From(ctx)`).
+
+- Same flow as PHP: new bookmark, changed URL and "다시 시도" call `actions.QueueScreenshot`; the job carries its URL
+  and does nothing when the bookmark has moved on; the check repeats inside the transaction.
+- **No `afterCommit()` needed:** `queue.Dispatch` with a transaction's `ctx` waits for the commit by itself.
+- **The egress proxy runs inside the worker** (`support/screenshot/proxy.go`): `net.Listen` on 127.0.0.1:0 and a
+  goroutine per connection, as in Rust. PHP has to start `php artisan markly:egress-proxy` as a child process and
+  talk to it through stdout. Blocked hosts and the byte budget are plain fields the taker reads afterwards.
+- The proxy resolves the name, refuses if any address is blocked, and dials the checked address with the same
+  `Dialer.Control` check; CONNECT and absolute-URI http both handled with `http.ReadRequest` / `req.Write`.
+- Chromium writes the JPEG itself (`--screenshot=shot.jpeg`); XDG dirs point at the capture's temp dir (the lesson
+  from the PHP container run is built in from the start), plus `--disable-dev-shm-usage`.
+- File names: `rand.Text()[:22]` from `crypto/rand`.
+- Tests: `QUEUE_CONNECTION=discard` in `tests.New` (the starter uses `sync`, which would run Chromium in every
+  test that creates a bookmark). The job is tested with `client.Attempt` and `processtest` writing the JPEG where
+  `--screenshot=` points; the proxy is real in those tests. `client.Disk("local")`: the default disk needs its name.
+- Checked end to end with `queue:work`: two bookmarks, two screenshots, `ready`.

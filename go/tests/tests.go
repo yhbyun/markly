@@ -20,7 +20,7 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"INERTIA_SSR":          "false",
 			"MAIL_MAILER":          "log",
 			"OTEL_SDK_DISABLED":    "true",
-			"QUEUE_CONNECTION":     "sync",
+			"QUEUE_CONNECTION":     "discard", // jobs run only where a test runs them (Chromium!)
 			"SEARCH_ENGINE":        "database",
 			"SESSION_DRIVER":       "memory",
 			"SMS_SENDER":           "log",

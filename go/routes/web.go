@@ -13,9 +13,11 @@ import (
 	"app/handlers/favorites"
 	"app/handlers/pagemeta"
 	"app/handlers/registrations"
+	"app/handlers/screenshots"
 	"app/handlers/sessions"
 	"app/handlers/sociallogin"
 	"app/handlers/tags"
+	"app/handlers/thumbnails"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
@@ -44,10 +46,13 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Patch("/bookmarks/{bookmark}", bookmarks.Update)
 			route.Delete("/bookmarks/{bookmark}", bookmarks.Destroy)
 			route.Post("/bookmarks/{bookmark}/favorite", favorites.Store)
+			route.Post("/bookmarks/{bookmark}/screenshot", screenshots.Store).Middleware(middleware.ThrottlePerMinute(10))
 			route.Get("/tags", tags.Index)
 			route.Post("/meta", pagemeta.Store).Middleware(middleware.ThrottlePerMinute(30))
 		})
 	})
+
+	route.Get("/thumbnails/{file}", thumbnails.Show).Where("file", routing.Matches(`[A-Za-z0-9]{22}\.jpg`))
 
 	route.Fallback(func(*web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)

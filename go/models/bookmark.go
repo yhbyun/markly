@@ -55,6 +55,7 @@ func (b Bookmark) Resource() BookmarkResource {
 		URL:             b.URL,
 		Title:           b.Title,
 		Description:     b.Description,
+		ThumbnailURL:    b.ThumbnailURL(),
 		ThumbnailStatus: b.ThumbnailStatus,
 		FaviconURL:      b.FaviconURL,
 		Tags:            tags,
@@ -63,6 +64,16 @@ func (b Bookmark) Resource() BookmarkResource {
 		CreatedAt:       b.CreatedAt.UTC(),
 		UpdatedAt:       b.UpdatedAt.UTC(),
 	}
+}
+
+// ThumbnailURL is where the browser loads the screenshot from...
+func (b Bookmark) ThumbnailURL() *string {
+	if b.ThumbnailPath == nil {
+		return nil
+	}
+	url := "/" + *b.ThumbnailPath
+
+	return &url
 }
 
 // ManageBookmark answers 404 for someone else's bookmark, like a missing one: a 403 would tell the caller the id exists...

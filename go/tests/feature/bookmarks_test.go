@@ -43,7 +43,7 @@ func TestCreatingABookmarkReturnsTheFrontendShape(t *testing.T) {
 			"isFavorite":      true,
 			"isPublic":        false,
 			"shareUrl":        nil,
-			"thumbnailStatus": "none",
+			"thumbnailStatus": "pending", // a screenshot is queued (part 5)
 		}).
 		AssertJSONStructure([]string{"id", "description", "thumbnailUrl", "createdAt", "updatedAt"})
 }
