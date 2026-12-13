@@ -154,3 +154,29 @@ Docs: Task Scheduling (`s.Command(...).EveryTenMinutes().WithoutOverlapping()`, 
 - **Testing note:** `client.Travel` moves `date.Now`, but file times on disk come from the real clock, so the sweep
   test ages the files with `os.Chtimes` (the fake disk's root comes from `config.From(ctx).Filesystems.Disks`).
   PHP used `touch()` the same way.
+
+## part-09: testing with fakes
+
+Docs: Testing (`tests.New`, `laraveltest.Env`, `FakeDisk`, HTTP and Inertia assertions, `client.Attempt`,
+`client.Command`, `client.Travel`), HTTP Client (`httpclienttest`), Processes (`processtest`), Queues
+(`queuetest`), Social Login (`FakeSocial`).
+
+Tests were written with every part; this part adds the full user story and takes stock.
+
+- `TestSignUpSaveAPageGetItsScreenshotAndShareIt`: sign up → save a page (title from a faked page) → the screenshot
+  job runs inline (`laraveltest.Env` sets `QUEUE_CONNECTION=sync` for this one test) → thumbnail served → share →
+  logged-out visitor sees it. The egress proxy is real in this test; only Chromium is faked.
+- `go test -race ./...`: no data races, including the proxy's goroutines and the byte counter. PHP has no equivalent.
+- Every fake is first-party and per test application, so tests could run with `t.Parallel()`; the suite takes
+  ~5 s anyway (61 tests).
+- The fakes in use, by outside dependency:
+  | Dependency | Fake | Where |
+  | --- | --- | --- |
+  | Web pages | `httpclienttest.New(client).Respond(...)` | pagemeta_test, full_flow_test |
+  | Google | `client.FakeSocial`, `FakeSocialDenied` | google_login_test |
+  | Chromium | `processtest.New(client).Respond("*", AnswerFunc)` writing the JPEG | screenshots_test, full_flow_test |
+  | Queue | `QUEUE_CONNECTION=discard` in `tests.New`, `queuetest.New`, `client.Attempt` | screenshots_test |
+  | Disk | `laraveltest.FakeDisk()` | screenshots_test, shares_test, cleanup_test |
+  | Real sockets on purpose | `httptest.Server` | fetch_network_test, support/screenshot/proxy_test |
+- Compared with PHP: no third-party fake (PHP's Socialite fake is a package); Go's process fake hands the test a
+  `*process.Command` with typed `Args`, where PHP's closure parses the `PendingProcess` command array.
