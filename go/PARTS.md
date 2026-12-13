@@ -67,3 +67,26 @@ Relationships (`model.Sync`, `WhereHas`, `DoesntHave`, `WithCount` + `model:"cou
     "no column"); the handler sorts the counts in Go.
   - `client.ActingAs(&user)` returns a new client; it doesn't change the one you have.
 - Listing returns every bookmark with `nextCursor: null` for now: search and cursor paging come in part 6.
+
+## part-04: page metadata and SSRF defence
+
+Docs: HTTP Client (`Transport`, `CheckRedirect`, `Stream`, `Accept`, faking with `httpclienttest`), Rate Limiting.
+Outside Laravel: `net.Dialer.Control`, `golang.org/x/net/html` (+ `html/charset`), `net/url`, `net/netip`.
+
+- `support/fetch`: `Policy` (ports, blocked ranges, trusted addresses, limits) and `Fetcher`. The address check is a
+  `net.Dialer` `Control` function: it runs on the resolved address **before connect** (PHP's curl pre-request
+  callback runs after connect, before the request). So with no server on port 80, `127.0.0.1.nip.io` reports
+  "blocked" in Go and "failed to connect" in PHP.
+- The fetcher is built once in `services.New` and sends through the application's HTTP client, so
+  `httpclienttest` fakes it in tests and real sockets go through the check.
+- Redirects off (`http.ErrUseLastResponse`) and followed by hand (max 3), each hop checked; `Proxy = nil`;
+  `Stream` + `io.LimitReader` for the 2 MiB cap (Go keeps the beginning of a big page without any extra work;
+  PHP needed `progress` + `on_headers` + a sink).
+- `support/pagemeta` parses with `x/net/html` and decodes the charset with `html/charset` (EUC-KR test).
+- **The bug the network test caught:** the first version chained `.ConnectTimeout(5s)` after `.Transport(...)`.
+  `ConnectTimeout` *replaces any previous Transport with the shared pool* (its doc comment says so; the name
+  doesn't), so the address check vanished silently and `http://localhost.:<port>/` read "internal secret" from
+  a local server. Removed; the dialer has its own timeout. The earlier standalone experiment didn't chain
+  `ConnectTimeout`, which is why it passed. A test with a real socket is the only kind that sees this.
+- `store` without a title reads the page; `description`/`faviconUrl` are `Sometimes` so a field sent as null wins.
+- Live check against `/api/meta`: the 7 internal targets blocked, public pages read, redirects followed.

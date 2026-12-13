@@ -13,6 +13,8 @@ import (
 	"go.laravel.com/web"
 
 	"app/models"
+	"app/services"
+	"app/support/pagemeta"
 )
 
 const maxTags = 10
@@ -30,12 +32,12 @@ func (f *Filters) Rules() validation.Rules {
 }
 
 type NewBookmark struct {
-	URL         string    `json:"url"`
-	Title       *string   `json:"title"`
-	Description *string   `json:"description"`
-	FaviconURL  *string   `json:"faviconUrl"`
-	Tags        []*string `json:"tags"`
-	IsFavorite  bool      `json:"isFavorite"`
+	URL         string                        `json:"url"`
+	Title       *string                       `json:"title"`
+	Description validation.Sometimes[*string] `json:"description"`
+	FaviconURL  validation.Sometimes[*string] `json:"faviconUrl"`
+	Tags        []*string                     `json:"tags"`
+	IsFavorite  bool                          `json:"isFavorite"`
 }
 
 func (f *NewBookmark) Rules() validation.Rules {
@@ -134,17 +136,23 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	user := models.CurrentUser(r)
-	bookmark := models.Bookmark{
-		UserID:      user.ID,
-		URL:         form.URL,
-		Title:       form.URL,
-		Description: form.Description,
-		FaviconURL:  form.FaviconURL,
-		IsFavorite:  form.IsFavorite,
-	}
-	// Part 4 fills a missing title from the page itself...
+	bookmark := models.Bookmark{UserID: user.ID, URL: form.URL, Title: form.URL, IsFavorite: form.IsFavorite}
+	bookmark.Description, _ = form.Description.Get()
+	bookmark.FaviconURL, _ = form.FaviconURL.Get()
+
+	// No title: ask the page. A field the user sent, even as null, wins over the page...
 	if form.Title != nil {
 		bookmark.Title = *form.Title
+	} else if meta, err := pagemeta.Read(r, services.From(r).Fetcher, form.URL); err == nil {
+		if meta.Title != nil {
+			bookmark.Title = *meta.Title
+		}
+		if _, sent := form.Description.Get(); !sent {
+			bookmark.Description = meta.Description
+		}
+		if _, sent := form.FaviconURL.Get(); !sent {
+			bookmark.FaviconURL = meta.FaviconURL
+		}
 	}
 
 	err = db.Transaction(r, func(ctx context.Context) error {

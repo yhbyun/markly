@@ -11,6 +11,7 @@ import (
 
 	"app/handlers/bookmarks"
 	"app/handlers/favorites"
+	"app/handlers/pagemeta"
 	"app/handlers/registrations"
 	"app/handlers/sessions"
 	"app/handlers/sociallogin"
@@ -44,6 +45,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Delete("/bookmarks/{bookmark}", bookmarks.Destroy)
 			route.Post("/bookmarks/{bookmark}/favorite", favorites.Store)
 			route.Get("/tags", tags.Index)
+			route.Post("/meta", pagemeta.Store).Middleware(middleware.ThrottlePerMinute(30))
 		})
 	})
 
