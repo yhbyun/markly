@@ -120,3 +120,21 @@ raw expressions with bindings).
 - Order is `created_at desc, id desc`; the id breaks same-second ties, which a cursor needs to be exact.
 - `total` is a separate `count()` on the same filters (the dashboard shows "북마크 N개").
 - Checked in the browser: 44 bookmarks load as 24 + 20, the button disappears, "100%" finds one.
+
+## part-07: public share links
+
+Docs: Routing (route parameter constraints), Error Handling (`respond` to customize rendered responses), Inertia
+(error pages), Strings (`Str::random`), File Storage (`move`). Considered: URL Generation (signed URLs).
+
+- `isPublic: true` on update gives the bookmark a random 22-character token and `shareUrl: /s/<token>`;
+  saving as public again keeps it. New bookmarks are always private (`store` ignores `isPublic`).
+- Private again: the token is cleared, so the old link 404s, and a re-share gets a new link. The screenshot file is
+  renamed too, because its URL was visible on the share page and is served with an immutable cache header.
+  (The original keeps the token in the row; clearing it is simpler to reason about.)
+- Why a stored random token and not a signed URL: a signed URL can't be revoked without rotating the app key or
+  storing state anyway, and it can't be shortened. Revocation per bookmark is the feature here.
+- `/s/{token}` renders the shared `SharedBookmark` page with only the public fields (`PublicBookmark`) and the owner's
+  name: no id, no favorite flag, no share URL.
+- Errors on pages (403/404/419/429/500/503) render the shared Inertia `Error` page through
+  `withExceptions()->respond()`; JSON and API requests keep JSON; local 500s keep Laravel's debug page.
+  The 404 for `/s/...` shows the share-specific message.

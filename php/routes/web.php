@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\TagController;
 use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\Auth\RegistrationController;
 use App\Http\Controllers\Auth\SessionController;
+use App\Http\Controllers\ShareController;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 
@@ -40,6 +41,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/meta', [PageMetaController::class, 'store'])->middleware('throttle:30,1');
     });
 });
+
+Route::get('/s/{token}', [ShareController::class, 'show'])->where('token', '[A-Za-z0-9]{22}');
 
 // Screenshots live on the private local disk and are served by name. The name is random and
 // changes with every capture, so a URL can be cached forever.

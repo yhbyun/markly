@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 #[Fillable(['url', 'title', 'description', 'favicon_url', 'is_favorite', 'is_public'])]
 class Bookmark extends Model
@@ -40,6 +42,37 @@ class Bookmark extends Model
         $this->forceFill(['thumbnail_status' => 'pending'])->save();
 
         CaptureScreenshot::dispatch($this->id, $this->url)->afterCommit();
+    }
+
+    /**
+     * Public: a fresh share token, so a link from an earlier share stays dead.
+     * Private: no token, and the screenshot gets a new file name, because the old
+     * name was visible on the share page.
+     */
+    public function setPublic(bool $public): void
+    {
+        if ($public === $this->is_public && ($public === false || $this->share_token)) {
+            return;
+        }
+
+        $this->forceFill([
+            'is_public' => $public,
+            'share_token' => $public ? Str::random(22) : null,
+        ]);
+
+        if (! $public && $this->thumbnail_path) {
+            $renamed = 'thumbnails/'.Str::random(22).'.jpg';
+            if (Storage::move($this->thumbnail_path, $renamed)) {
+                $this->thumbnail_path = $renamed;
+            }
+        }
+
+        $this->save();
+    }
+
+    public function shareUrl(): ?string
+    {
+        return $this->is_public && $this->share_token ? '/s/'.$this->share_token : null;
     }
 
     /** Where the browser loads the screenshot from. */

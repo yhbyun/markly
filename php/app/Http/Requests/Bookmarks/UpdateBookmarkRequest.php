@@ -8,6 +8,7 @@ class UpdateBookmarkRequest extends BookmarkRequest
     {
         $rules = $this->fieldRules();
         $rules['title'] = ['required', ...$rules['title']];
+        $rules['is_public'] = ['boolean'];
 
         // Present means "change it": every field is optional.
         return array_map(fn (array $rules) => ['sometimes', ...$rules], $rules);

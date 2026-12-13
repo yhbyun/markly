@@ -93,7 +93,11 @@ class BookmarkController extends Controller
         $data = $request->validated();
 
         DB::transaction(function () use ($request, $bookmark, $data) {
-            $bookmark->update(Arr::except($data, 'tags'));
+            $bookmark->update(Arr::except($data, ['tags', 'is_public']));
+
+            if (array_key_exists('is_public', $data)) {
+                $bookmark->setPublic($data['is_public']);
+            }
 
             if (array_key_exists('tags', $data)) {
                 $this->syncTags($request->user(), $bookmark, $data['tags']);
