@@ -5,7 +5,7 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/db"
-	"go.laravel.com/db/postgres"
+	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
@@ -39,7 +39,7 @@ func Options() laravel.Options {
 		},
 		Views: resources.Views,
 
-		Drivers:    []db.Driver{postgres.Driver},
+		Drivers:    []db.Driver{sqlite.Driver},
 		Migrations: migrations.All,
 		Schema:     schema.Dumps,
 		Seeders:    seeders.All,
@@ -53,9 +53,16 @@ func Options() laravel.Options {
 	}
 }
 
+// Matches SharedProps in resources/js/types.ts...
 func share(r *web.Request) (inertia.Props, error) {
+	var user any
+	if current := models.CurrentUser(r); current != nil {
+		user = current.Summary()
+	}
+
 	return inertia.Props{
-		"name":   config.From(r).App.Name,
-		"status": r.Session().Get("status"),
+		"name":        config.From(r).App.Name,
+		"auth":        map[string]any{"user": user},
+		"googleLogin": services.From(r).GoogleLogin,
 	}, nil
 }

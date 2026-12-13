@@ -10,13 +10,30 @@ import (
 
 type User struct {
 	ID              int64      `json:"id"`
-	Name            string     `json:"name"`
+	Name            *string    `json:"name"`
 	Email           string     `json:"email"`
 	EmailVerifiedAt *time.Time `json:"email_verified_at"`
-	Password        string     `json:"-"`
+	Password        *string    `json:"-"`
+	AvatarURL       *string    `json:"avatar_url" db:"avatar_url"`
+	GoogleID        *string    `json:"-"`
 	RememberToken   *string    `json:"-"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
+
+	Bookmarks []Bookmark `json:"bookmarks,omitzero" model:"has_many"`
+	Tags      []Tag      `json:"tags,omitzero" model:"has_many"`
+}
+
+// UserSummary is the user as the frontend sees it (SharedProps.auth.user)...
+type UserSummary struct {
+	ID        int64   `json:"id"`
+	Email     string  `json:"email"`
+	Name      *string `json:"name"`
+	AvatarURL *string `json:"avatarUrl"`
+}
+
+func (u User) Summary() UserSummary {
+	return UserSummary{ID: u.ID, Email: u.Email, Name: u.Name, AvatarURL: u.AvatarURL}
 }
 
 func (u User) AuthIdentifier() string {
@@ -24,7 +41,11 @@ func (u User) AuthIdentifier() string {
 }
 
 func (u User) AuthPassword() string {
-	return u.Password
+	if u.Password == nil {
+		return ""
+	}
+
+	return *u.Password
 }
 
 func (u User) AuthRememberToken() string {

@@ -10,10 +10,13 @@ import (
 func createUsersTable(ctx context.Context) error {
 	err := schema.Create(ctx, "users", func(table *schema.Blueprint) {
 		table.ID()
-		table.String("name")
+		table.String("name").Nullable()
 		table.String("email").Unique()
 		table.Timestamp("email_verified_at").Nullable()
-		table.String("password")
+		// Null for accounts that only sign in with Google...
+		table.String("password").Nullable()
+		table.String("avatar_url").Nullable()
+		table.String("google_id").Nullable().Unique()
 		table.RememberToken()
 		table.Timestamps()
 	})
