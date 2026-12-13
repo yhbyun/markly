@@ -47,7 +47,7 @@ class BookmarkApiTest extends TestCase
                 'isFavorite' => true,
                 'isPublic' => false,
                 'shareUrl' => null,
-                'thumbnailStatus' => 'none',
+                'thumbnailStatus' => 'pending', // a screenshot is queued (part 5)
             ])
             ->assertJsonStructure(['id', 'description', 'thumbnailUrl', 'createdAt', 'updatedAt']);
     }

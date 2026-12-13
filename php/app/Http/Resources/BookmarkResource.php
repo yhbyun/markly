@@ -17,7 +17,7 @@ class BookmarkResource extends JsonResource
             'url' => $this->url,
             'title' => $this->title,
             'description' => $this->description,
-            'thumbnailUrl' => null,
+            'thumbnailUrl' => $this->thumbnailUrl(),
             'thumbnailStatus' => $this->thumbnail_status,
             'faviconUrl' => $this->favicon_url,
             'tags' => $this->tags->pluck('name'),

@@ -12,4 +12,16 @@ return [
         'max_redirects' => 3,
         'user_agent' => 'Mozilla/5.0 (compatible; MarklyBot/1.0; +bookmark metadata fetcher)',
     ],
+
+    // Page screenshots for bookmark thumbnails, taken by headless Chromium in a queued job.
+    'screenshot' => [
+        // Empty: the first of /usr/bin/chromium, /usr/bin/chromium-browser, /usr/bin/google-chrome.
+        'chromium_path' => env('CHROMIUM_PATH'),
+        // Only when the worker runs as root, which needs Chromium's --no-sandbox.
+        'allow_no_sandbox' => (bool) env('SCREENSHOT_ALLOW_NO_SANDBOX', false),
+        'timeout' => 25,
+        // Everything Chromium downloads for one page, through the egress proxy.
+        'max_bytes' => 64 * 1024 * 1024,
+        'max_sockets' => 32,
+    ],
 ];

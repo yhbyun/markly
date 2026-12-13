@@ -15,6 +15,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
 
 class BookmarkController extends Controller
 {
@@ -73,6 +74,7 @@ class BookmarkController extends Controller
                 'title' => filled($data['title']) ? $data['title'] : $data['url'],
             ]);
             $this->syncTags($user, $bookmark, $data['tags'] ?? []);
+            $bookmark->queueScreenshot();
 
             return $bookmark;
         });
@@ -91,6 +93,10 @@ class BookmarkController extends Controller
             if (array_key_exists('tags', $data)) {
                 $this->syncTags($request->user(), $bookmark, $data['tags']);
             }
+            // A new URL is a new page: the old screenshot is wrong now.
+            if ($bookmark->wasChanged('url')) {
+                $bookmark->queueScreenshot();
+            }
         });
 
         return new BookmarkResource($bookmark->load('tags'));
@@ -104,8 +110,21 @@ class BookmarkController extends Controller
             $bookmark->delete();
             $this->deleteUnusedTags($request->user());
         });
+        if ($bookmark->thumbnail_path) {
+            Storage::delete($bookmark->thumbnail_path);
+        }
 
         return response()->noContent();
+    }
+
+    /** "다시 시도" on a card whose screenshot failed. */
+    public function retryScreenshot(Bookmark $bookmark): BookmarkResource
+    {
+        Gate::authorize('manage', $bookmark);
+
+        $bookmark->queueScreenshot();
+
+        return new BookmarkResource($bookmark->load('tags'));
     }
 
     public function toggleFavorite(Bookmark $bookmark): BookmarkResource

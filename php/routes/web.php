@@ -7,6 +7,7 @@ use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\Auth\RegistrationController;
 use App\Http\Controllers\Auth\SessionController;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [SessionController::class, 'create'])->name('login');
@@ -33,7 +34,22 @@ Route::middleware('auth')->group(function () {
         Route::patch('/bookmarks/{bookmark}', [BookmarkController::class, 'update']);
         Route::delete('/bookmarks/{bookmark}', [BookmarkController::class, 'destroy']);
         Route::post('/bookmarks/{bookmark}/favorite', [BookmarkController::class, 'toggleFavorite']);
+        Route::post('/bookmarks/{bookmark}/screenshot', [BookmarkController::class, 'retryScreenshot'])
+            ->middleware('throttle:10,1');
         Route::get('/tags', [TagController::class, 'index']);
         Route::post('/meta', [PageMetaController::class, 'store'])->middleware('throttle:30,1');
     });
 });
+
+// Screenshots live on the private local disk and are served by name. The name is random and
+// changes with every capture, so a URL can be cached forever.
+Route::get('/thumbnails/{file}', function (string $file) {
+    $path = "thumbnails/{$file}";
+    abort_unless(Storage::exists($path), 404);
+
+    return Storage::response($path, headers: [
+        'Content-Type' => 'image/jpeg',
+        'Cache-Control' => 'public, max-age=31536000, immutable',
+        'X-Content-Type-Options' => 'nosniff',
+    ]);
+})->where('file', '[A-Za-z0-9]{22}\\.jpg');

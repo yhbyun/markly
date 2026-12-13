@@ -79,3 +79,28 @@ PHP 8.4 `CURLOPT_PREREQFUNCTION`, PHP 8.4 `Dom\HTMLDocument`, PHP 8.5 `Uri\WhatW
 - `markly.fetch.trusted_ips` (empty by default) lets the network test talk to a local server.
 - `Tests\TestCase` calls `Http::preventStrayRequests()`: a part-3 test had been hitting example.com for real.
 - Charset: header, then `<meta charset>`, converted with `mb_convert_encoding` (EUC-KR test).
+
+## part-05: queued screenshots
+
+Docs: Queues (jobs, `afterCommit`, `$tries`, `$timeout`, `failed()`), Processes (`start`, `waitUntil`, `stop`,
+`timeout`, `preventStrayProcesses`), File Storage (local disk, `Storage::response`), Artisan Console (commands with
+`#[Signature]`), Database Transactions (`lockForUpdate`), Mocking (`$this->mock`).
+
+- New bookmark, changed URL and "다시 시도" all call `Bookmark::queueScreenshot()`: status `pending`, then
+  `CaptureScreenshot` dispatched `afterCommit()`. The job carries the URL it was queued for and does nothing if the
+  bookmark's URL has changed since (a newer job owns the thumbnail); the check is repeated under `lockForUpdate`.
+- `ScreenshotTaker` runs headless Chromium through Laravel's `Process`. Chromium's only network path is an egress
+  proxy started for that one screenshot: `php artisan markly:egress-proxy`, a `stream_select` loop that accepts
+  CONNECT and absolute-URI requests, resolves the host, refuses if any address is blocked, and connects to the
+  checked address. It prints `PORT`, `BLOCKED <host>` and `EXCEEDED` (64 MB budget, 32 sockets); the job reads them.
+  Rust and the original run the proxy inside the server process; PHP has no async runtime in the worker, so it is a
+  child process.
+- Chromium flags close the side doors: `--proxy-bypass-list=<-loopback>`, `--disable-quic`, WebRTC policy, and a list
+  of background features. Refuses to run as root without `SCREENSHOT_ALLOW_NO_SANDBOX=1`.
+- `--screenshot=shot.jpeg` makes Chromium write a 640×400 JPEG itself, so no GD/Imagick (Rust converts PNG with `image`).
+- Files: `storage/app/private/thumbnails/<22 random chars>.jpg`, served by `/thumbnails/{file}` with an immutable cache
+  header (the name changes with every capture). `thumbnailUrl` is derived from `thumbnail_path`.
+- Tests: `QUEUE_CONNECTION=null` in phpunit.xml and `Process::preventStrayProcesses()` in the base test case, so
+  creating a bookmark in a test never launches Chromium. The job is tested with a mocked `ScreenshotTaker`; the proxy
+  is tested as a real process on a real port.
+- Checked end to end: `queue:work` + browser login + two bookmarks → titles, favicons and screenshots on the dashboard.
