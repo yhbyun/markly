@@ -1,8 +1,9 @@
 <?php
 
-use Illuminate\Foundation\Inspiring;
-use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 
-Artisan::command('inspire', function () {
-    $this->comment(Inspiring::quote());
-})->purpose('Display an inspiring quote');
+// Run `php artisan schedule:work` locally, or `schedule:run` every minute from cron in production.
+
+Schedule::command('markly:fail-stuck-screenshots')->everyTenMinutes()->withoutOverlapping();
+Schedule::command('markly:sweep-thumbnails')->daily()->withoutOverlapping();
+Schedule::command('queue:prune-failed', ['--hours' => 24 * 7])->daily();

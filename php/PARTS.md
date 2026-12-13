@@ -138,3 +138,17 @@ Docs: Routing (route parameter constraints), Error Handling (`respond` to custom
 - Errors on pages (403/404/419/429/500/503) render the shared Inertia `Error` page through
   `withExceptions()->respond()`; JSON and API requests keep JSON; local 500s keep Laravel's debug page.
   The 404 for `/s/...` shows the share-specific message.
+
+## part-08: scheduled tasks and cleanup
+
+Docs: Task Scheduling (`Schedule::command`, frequencies, `withoutOverlapping`, `schedule:work`), Artisan Console,
+Queues (pruning failed jobs), File Storage (`files`, `lastModified`, `delete`).
+
+- `markly:fail-stuck-screenshots` every 10 minutes: a bookmark `pending` for 15+ minutes lost its job (the job's
+  timeout is 60 s), so it becomes `failed` and the card offers "다시 시도". If the lost job does run later, it still
+  sets `ready` (it only checks the URL), so a false "failed" heals itself.
+- `markly:sweep-thumbnails` daily: deletes screenshot files no bookmark references, but only files older than an
+  hour, since a running job writes the file before it saves the path. Looks up paths in chunks of 500.
+- `queue:prune-failed --hours=168` daily: Laravel's own command.
+- Production needs one cron line, `* * * * * php artisan schedule:run`; locally `php artisan schedule:work`.
+- The Inspire example command from the skeleton is gone.
