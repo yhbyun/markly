@@ -61,9 +61,46 @@ func (b Bookmark) Resource() BookmarkResource {
 		Tags:            tags,
 		IsFavorite:      b.IsFavorite,
 		IsPublic:        b.IsPublic,
+		ShareURL:        b.ShareURL(),
 		CreatedAt:       b.CreatedAt.UTC(),
 		UpdatedAt:       b.UpdatedAt.UTC(),
 	}
+}
+
+// PublicBookmark is what a share page shows (PublicBookmark in resources/js/api.ts)...
+type PublicBookmark struct {
+	URL             string    `json:"url"`
+	Title           string    `json:"title"`
+	Description     *string   `json:"description"`
+	ThumbnailURL    *string   `json:"thumbnailUrl"`
+	ThumbnailStatus string    `json:"thumbnailStatus"`
+	FaviconURL      *string   `json:"faviconUrl"`
+	Tags            []string  `json:"tags"`
+	CreatedAt       time.Time `json:"createdAt"`
+}
+
+func (b Bookmark) Public() PublicBookmark {
+	full := b.Resource()
+
+	return PublicBookmark{
+		URL:             full.URL,
+		Title:           full.Title,
+		Description:     full.Description,
+		ThumbnailURL:    full.ThumbnailURL,
+		ThumbnailStatus: full.ThumbnailStatus,
+		FaviconURL:      full.FaviconURL,
+		Tags:            full.Tags,
+		CreatedAt:       full.CreatedAt,
+	}
+}
+
+func (b Bookmark) ShareURL() *string {
+	if !b.IsPublic || b.ShareToken == nil {
+		return nil
+	}
+	url := "/s/" + *b.ShareToken
+
+	return &url
 }
 
 // ThumbnailURL is where the browser loads the screenshot from...

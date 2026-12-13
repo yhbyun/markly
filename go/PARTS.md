@@ -127,3 +127,16 @@ Docs: Pagination (`CursorPaginate`, `r.Page`, `NextCursor`), Query Builder (`Whe
 - Ordering: `Latest("created_at").OrderByDesc("id")`. Go's timestamps carry microseconds, so same-second ties are
   rarer than in PHP's second-precision `created_at`, but the id is still the guarantee a cursor needs.
 - Checked in the browser: 44 bookmarks as 24 + 20, the button disappears, "100%" finds one.
+
+## part-07: public share links
+
+Docs: Inertia (error pages: `ErrorPage`, `error.status`/`error.message` props), Routing (`routing.Matches`),
+File Storage (`Move`), `crypto/rand.Text`.
+
+- Same behaviour as PHP: `isPublic: true` gives a 22-character token and `shareUrl: /s/<token>`; private again
+  clears the token and renames the screenshot file; new bookmarks are private.
+- **The Inertia error page is built in:** `inertia.Middleware{ErrorPage: "Error"}` (already in the starter) renders
+  404s and others with the shared `Error.tsx` and the `error` prop it expects. PHP needed a `respond()` hook in
+  `bootstrap/app.php` to do the same.
+- `models.PublicBookmark` limits the share page to the public fields (no id, favorite flag or share URL).
+- Tokens from `crypto/rand.Text()` (base32) cut to 22 characters, the same length as PHP's `Str::random(22)`.

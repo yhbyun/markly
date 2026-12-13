@@ -65,6 +65,7 @@ type EditedBookmark struct {
 	FaviconURL  validation.Sometimes[*string]   `json:"faviconUrl"`
 	Tags        validation.Sometimes[[]*string] `json:"tags"`
 	IsFavorite  validation.Sometimes[bool]      `json:"isFavorite"`
+	IsPublic    validation.Sometimes[bool]      `json:"isPublic"`
 }
 
 func (f *EditedBookmark) Rules() validation.Rules {
@@ -224,6 +225,11 @@ func Update(r *web.Request) *web.Response {
 		})
 		if err != nil {
 			return err
+		}
+		if public, sent := form.IsPublic.Get(); sent {
+			if err := actions.SetPublic(ctx, &bookmark, public); err != nil {
+				return err
+			}
 		}
 		if sentTags {
 			if err := syncTags(ctx, bookmark.UserID, &bookmark, tags); err != nil {

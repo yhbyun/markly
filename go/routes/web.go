@@ -15,6 +15,7 @@ import (
 	"app/handlers/registrations"
 	"app/handlers/screenshots"
 	"app/handlers/sessions"
+	"app/handlers/shares"
 	"app/handlers/sociallogin"
 	"app/handlers/tags"
 	"app/handlers/thumbnails"
@@ -52,6 +53,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		})
 	})
 
+	route.Get("/s/{token}", shares.Show).Where("token", routing.Matches(`[A-Za-z0-9]{22}`))
 	route.Get("/thumbnails/{file}", thumbnails.Show).Where("file", routing.Matches(`[A-Za-z0-9]{22}\.jpg`))
 
 	route.Fallback(func(*web.Request) *web.Response {
