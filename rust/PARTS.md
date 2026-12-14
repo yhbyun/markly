@@ -147,3 +147,22 @@ an `Invocation` closure, `assert_ran_where`, `assert_nothing_ran`), File Storage
 - A new bookmark answers `thumbnailStatus: "pending"` from here on (part 3's test changed).
 - Checked end to end with `queue:work` and real Chromium: example.com and rust-lang.org `ready`,
   `127.0.0.1.nip.io` `failed` ("the page itself is blocked by the egress policy").
+
+## part-06: search and cursor pagination
+
+Docs: Pagination (`cursor_paginate`, `next_cursor`, `items`), Query Builder (`contains`, `|` conditions,
+`count`), Requests (`#[laravel::query]` with `#[default = 24]` and `min_value`/`max_value`).
+
+- Same API as PHP and Go: `{items, total, nextCursor}`, `cursor` and `limit` query parameters.
+- `cursor_paginate(limit)` reads the `cursor` parameter itself; `next_cursor()` is `Option<String>`, which
+  serializes to `null` at the end (Go checks `IsZero`).
+- **Search escapes for free:** `Bookmark::title.contains(q)` escapes `%`, `_` and `\`, so "100%" means the text.
+  PHP and Go escape by hand with `!` and `escape '!'`. `contains` uses `like`, case-insensitive on SQLite.
+- `filter(a | b | c)` is wrapped in parentheses, so the ORs stay inside `user.bookmarks()` (Go needs
+  `WhereGroup`).
+- A query is a value: `query.count()` borrows it, then the same query is paginated.
+- A bad `limit` (`1000`, `abc`) falls back to 24 instead of failing: `#[laravel::query]` drops fields that fail
+  their rules. Go and PHP answer 422.
+- Factory: `.state(move |b, _| b.created_at(now.clone())).count(5)` gives five rows the same instant; column
+  setters after `create()` exist for one row, not for `count(n)`.
+- Browser check: 44 bookmarks as 24 + 20 with "더 보기", the button disappears, "100%" finds one.
