@@ -1,5 +1,7 @@
+use laravel::auth::{Access, policy};
 use laravel::model::{BelongsTo, BelongsToMany, Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
+use serde::Serialize;
 
 use crate::models::{Tag, User};
 
@@ -27,6 +29,60 @@ pub struct Bookmark {
     pub user: BelongsTo<User>,
     #[belongs_to_many]
     pub tags: BelongsToMany<Tag>,
+}
+
+/// A bookmark as the frontend reads it (Bookmark in resources/js/api.ts)...
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookmarkResource {
+    pub id: u64,
+    pub url: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub thumbnail_status: String,
+    pub favicon_url: Option<String>,
+    pub tags: Vec<String>,
+    pub is_favorite: bool,
+    pub is_public: bool,
+    pub share_url: Option<String>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+impl Bookmark {
+    /// Needs the tags loaded (`.with(Bookmark::tags)`)...
+    pub fn resource(&self) -> BookmarkResource {
+        BookmarkResource {
+            id: self.id,
+            url: self.url.clone(),
+            title: self.title.clone(),
+            description: self.description.clone(),
+            thumbnail_url: None,
+            thumbnail_status: self.thumbnail_status.clone(),
+            favicon_url: self.favicon_url.clone(),
+            tags: self.tags.iter().map(|tag| tag.name.clone()).collect(),
+            is_favorite: self.is_favorite,
+            is_public: self.is_public,
+            share_url: None,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        }
+    }
+}
+
+pub struct BookmarkPolicy;
+
+#[policy]
+impl BookmarkPolicy {
+    /// Someone else's bookmark answers 404, like a missing one: a 403 would tell the caller the id exists...
+    pub fn manage(user: &User, bookmark: &Bookmark) -> Access {
+        if user.id == bookmark.user_id {
+            Access::allow()
+        } else {
+            Access::deny_as_not_found()
+        }
+    }
 }
 
 #[factory(Bookmark)]
