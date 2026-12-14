@@ -201,3 +201,32 @@ Docs: Task Scheduling (`#[schedule::tasks]`, `schedule.command(..).every_ten_min
   takes the minimum age as a parameter instead: the command passes an hour, the test passes 1 hour (nothing
   deleted) and then 0 (the orphan is deleted, the used file stays). The cutoff uses `SystemTime::now()` because
   file times come from the real clock.
+
+## part-09: testing with fakes
+
+Docs: Testing (`#[laravel::test(app = ..)]`, `with_env`, HTTP and Inertia assertions, `app.job`, `app.command`,
+`app.travel`), HTTP Client (`client::fake`), Processes (`process::fake`), Queues (`queue::fake`, the `sync` and
+`discard` connections), Social Login (`social::fake`), File Storage (`storage::fake`).
+
+Tests were written with every part; this part adds the full user story and takes stock.
+
+- `sign_up_save_a_page_get_its_screenshot_and_share_it`: sign up, save a page (title and description from a faked
+  page, tags deduplicated), the screenshot job runs inside the request (`QUEUE_CONNECTION=sync` for this one test,
+  after the transaction commits), the thumbnail is served as `image/jpeg`, share, a logged-out visitor sees the
+  share page. The egress proxy is real in this test; only Chromium is faked.
+- The other tests run with `QUEUE_CONNECTION=discard` (set in `src/testing.rs`), so a test that doesn't care about
+  screenshots never starts one; `queue::fake()` records what was pushed, and `app.job(..)` runs one job directly.
+- Every test gets its own application and in-memory database, and `cargo test` runs them in parallel threads by
+  default: 64 tests in about 2 s after the build. Go needs `t.Parallel()` per test; PHP needs `--parallel`.
+- The fakes in use, by outside dependency:
+  | Dependency | Fake | Where |
+  | --- | --- | --- |
+  | Web pages | `client::fake().with(pattern, client::response()..)` | page_meta, full_flow |
+  | Google | `social::fake().with(..)`, `social::User::fake(id)` | google_login |
+  | Chromium | `process::fake().with("*", closure)` writing the JPEG | screenshots, full_flow |
+  | Queue | `QUEUE_CONNECTION=discard`, `queue::fake()`, `app.job(..)`, `sync` in full_flow | screenshots, bookmarks |
+  | Disk | `storage::fake("local")` with `assert_exists`/`assert_missing` | screenshots, shares, cleanup, full_flow |
+  | Real sockets on purpose | `tokio::net::TcpListener` | fetch_network, `support::egress_proxy` unit tests |
+- Compared with Go: the process fake hands the closure an `Invocation` with `arguments()` (`OsStr`) and `env(name)`;
+  the social fake's user has no avatar setter, so the avatar isn't asserted. There is no `-race` step to add: the
+  compiler rejects data races in safe code.
