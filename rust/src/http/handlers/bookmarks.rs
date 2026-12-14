@@ -88,6 +88,9 @@ pub struct EditedBookmark {
     tags: Sometimes<Vec<Option<String>>>,
     #[serde(rename = "isFavorite")]
     is_favorite: Sometimes<bool>,
+    #[fill(skip)]
+    #[serde(rename = "isPublic")]
+    is_public: Sometimes<bool>,
 }
 
 #[derive(Serialize)]
@@ -201,6 +204,9 @@ pub async fn update(
         update!(bookmark { ..&input }).await?;
         if let Some(tags) = &tags {
             sync_tags(&user, &bookmark, tags).await?;
+        }
+        if let Some(public) = input.is_public.present() {
+            bookmark.set_public(*public).await?;
         }
         // A new URL is a new page: the old screenshot is wrong now...
         if bookmark.url != old_url {

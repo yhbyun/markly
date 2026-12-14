@@ -6,5 +6,6 @@ pub mod page_meta;
 pub mod registrations;
 pub mod screenshots;
 pub mod sessions;
+pub mod shares;
 pub mod tags;
 pub mod thumbnails;

@@ -1,5 +1,6 @@
 use laravel::auth::{Access, policy};
 use laravel::model::{BelongsTo, BelongsToMany, Faker, IntoCreate, create, factory, model, update};
+use laravel::storage;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
@@ -65,7 +66,7 @@ impl Bookmark {
             tags: self.tags.iter().map(|tag| tag.name.clone()).collect(),
             is_favorite: self.is_favorite,
             is_public: self.is_public,
-            share_url: None,
+            share_url: self.share_token.as_ref().filter(|_| self.is_public).map(|token| format!("/s/{token}")),
             created_at: self.created_at,
             updated_at: self.updated_at,
         }
@@ -80,6 +81,56 @@ impl Bookmark {
         CaptureScreenshot { bookmark_id: self.id, url: self.url.clone() }.dispatch().await?;
 
         Ok(())
+    }
+}
+
+/// What a share page shows (PublicBookmark in resources/js/api.ts): no id, favorite flag or share URL...
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicBookmark {
+    pub url: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub thumbnail_status: String,
+    pub favicon_url: Option<String>,
+    pub tags: Vec<String>,
+    pub created_at: Timestamp,
+}
+
+impl Bookmark {
+    pub fn public(&self) -> PublicBookmark {
+        let full = self.resource();
+
+        PublicBookmark {
+            url: full.url,
+            title: full.title,
+            description: full.description,
+            thumbnail_url: full.thumbnail_url,
+            thumbnail_status: full.thumbnail_status,
+            favicon_url: full.favicon_url,
+            tags: full.tags,
+            created_at: full.created_at,
+        }
+    }
+
+    /// Public gets a fresh share token, so a link from an earlier share stays dead. Private clears the
+    /// token, and the screenshot gets a new file name, because the old name was on the share page...
+    pub async fn set_public(&mut self, public: bool) -> laravel::Result<()> {
+        if public == self.is_public && (!public || self.share_token.is_some()) {
+            return Ok(());
+        }
+
+        let token = public.then(|| laravel::str::random(22));
+        let mut thumbnail = self.thumbnail_path.clone();
+        if !public && let Some(old) = &self.thumbnail_path {
+            let renamed = format!("thumbnails/{}.jpg", laravel::str::random(22));
+            if storage::move_to(old, &renamed).await.is_ok() {
+                thumbnail = Some(renamed);
+            }
+        }
+
+        update!(self { is_public: public, share_token: token, thumbnail_path: thumbnail }).await
     }
 }
 

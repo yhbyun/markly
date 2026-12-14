@@ -166,3 +166,20 @@ Docs: Pagination (`cursor_paginate`, `next_cursor`, `items`), Query Builder (`co
 - Factory: `.state(move |b, _| b.created_at(now.clone())).count(5)` gives five rows the same instant; column
   setters after `create()` exist for one row, not for `count(n)`.
 - Browser check: 44 bookmarks as 24 + 20 with "더 보기", the button disappears, "100%" finds one.
+
+## part-07: public share links
+
+Docs: Inertia (`error_page` in `HandleInertiaRequests`, the `error` prop), Routing (`Params<String>`), Errors
+(`or_abort(404)`), Model Relationships (`with((a, b))`), File Storage (`storage::move_to`), Strings
+(`laravel::str::random(22)`).
+
+- Same behaviour as PHP and Go: `isPublic: true` gives a 22-character token and `shareUrl: /s/<token>`; private
+  again clears the token and renames the screenshot file; sharing again gives a new link; new bookmarks are
+  private (`NewBookmark` has no `is_public` field, so the fill struct can't write it).
+- **The Inertia error page is built in**, as in Go: `error_page() -> Some("Error")` (set in part 1) renders the
+  404 for an unknown token with the shared `Error.tsx`. PHP needed a `respond()` hook.
+- `PublicBookmark` limits the share page to the public fields (no id, favorite flag or share URL); the test checks
+  with `assert_inertia().missing(..)`.
+- `set_public` lives on the model, next to `queue_screenshot`; `update!` writes the flag, token and renamed path in
+  one statement.
+- Browser check: the share page as a guest shows the card and owner name; `/s/nope` shows the error page.
