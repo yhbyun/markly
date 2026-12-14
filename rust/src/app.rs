@@ -3,7 +3,8 @@ use laravel::prelude::*;
 use laravel::{Application, inertia, model};
 use serde_json::json;
 
-use crate::http::middleware::HandleInertiaRequests;
+use crate::config::services::Markly;
+use crate::http::middleware::{HandleInertiaRequests, security_headers};
 use crate::models::User;
 use crate::routes;
 use crate::support::fetch::{Fetcher, Policy};
@@ -40,7 +41,14 @@ pub fn configure() -> ApplicationBuilder {
                 response
             });
         })
-        .with_middleware(|middleware, _| {
+        .with_middleware(|middleware, config| {
+            middleware.append(security_headers);
+            // The TLS proxy in front of the web container, e.g. "*" or "10.0.0.0/8"...
+            let proxies = config.section::<Markly>().trusted_proxies.clone();
+            let proxies: Vec<String> = proxies.split(',').map(str::trim).filter(|p| !p.is_empty()).map(String::from).collect();
+            if !proxies.is_empty() {
+                middleware.trust_proxies(proxies);
+            }
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests));
             });
