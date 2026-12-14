@@ -88,3 +88,36 @@ with `..&input`, `update!`, `first_or_create`, `delete`), Model Relationships (`
 - Browser check: login, list, tag counts and a favorite toggle (the dashboard PATCHes `isFavorite`, CSRF via the
   XSRF-TOKEN cookie) work against the shared frontend.
 - Listing returns every bookmark with `nextCursor: null` for now: search and cursor paging come in part 6.
+
+## part-04: page metadata and SSRF defence
+
+Docs: HTTP Client (dedicated `Client`, `configure_transport`, `stream()` + `chunks()`, `timeout`,
+`connect_timeout`, `user_agent`, `client::fake()`, `client::response()`, `assert_nothing_sent`), Container
+(`app.instance`, `Inject<T>`), Error Handling (`abort!(400, "...")`), Rate Limiting. Outside Laravel: reqwest's
+`dns::Resolve` (re-exported as `laravel::http::client::reqwest`), `ipnet`, `scraper`, `encoding_rs`, `tokio::net`.
+
+- `support::fetch`: `Policy` (ports, blocked ranges, trusted addresses, limits) and `Fetcher`, a dedicated
+  `Client` registered once with `app.instance(Fetcher::new(Policy::default()))` and injected with
+  `Inject<Fetcher>`. The docs say `client::fake()` intercepts dedicated clients too, and it does.
+- **Two checks, where Go needs one.** The resolver (`dns_resolver(CheckedResolver)`) sees host names only and
+  refuses a name when any resolved address is blocked; reqwest then connects only to those addresses, so DNS
+  rebinding is covered. reqwest skips the resolver for IP literals, so `Policy::check_url` checks literals up
+  front (the 2026-12-14 experiment showed `127.0.0.1` leaking without it). Go's `Dialer.Control` sees the
+  connected address for both. PHP's curl callback runs after connect.
+- The URL parser (WHATWG rules) turns `2130706433` and `0x7f.1` into `127.0.0.1`, so Go's `looksNumeric` check
+  isn't needed: the literal check sees an IPv4 host.
+- Redirects off (`Policy::none()`) and followed by hand (max 3), each hop through `check_url` again; `no_proxy()`;
+  body cap by reading `chunks()` and stopping at 2 MiB. The per-request timeout applies per chunk while
+  streaming, so `tokio::time::timeout` bounds the whole fetch (10 s).
+- The resolver's refusal comes back wrapped (reqwest error inside the client's `Error::Connection`); the fetcher
+  walks `source()` to tell "blocked" from "failed".
+- **No ConnectTimeout trap here:** `.timeout()`, `.connect_timeout()`, `.user_agent()` and `configure_transport`
+  compose. A mutation check (resolver check disabled) makes the real-socket test fail, so the test does see it.
+- `support::page_meta` parses with `scraper` and decodes with `encoding_rs` (header charset, then
+  `<meta charset>`, else UTF-8). `client::response().body(bytes)` takes raw EUC-KR bytes for the test.
+- `store` without a title reads the page; `description`/`faviconUrl` are `Sometimes<Option<String>>` so a field
+  sent as null wins (`is_missing()`), like Go.
+- The big-page test doesn't set `HTTP_PROXY` (Go's did with `t.Setenv`): `std::env::set_var` is `unsafe` in
+  edition 2024 and would leak into parallel tests. `no_proxy()` is in the code.
+- Live check against `/api/meta`: the 7 internal targets blocked, example.com, github.com (301 to https) and
+  rust-lang.org read.

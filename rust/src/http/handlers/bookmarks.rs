@@ -6,6 +6,8 @@ use serde::Serialize;
 use laravel::validation::{InvalidInput, Sometimes};
 
 use crate::models::{Bookmark, BookmarkPolicy, BookmarkResource, Tag, User};
+use crate::support::fetch::Fetcher;
+use crate::support::page_meta;
 
 const MAX_TAGS: usize = 10;
 
@@ -27,18 +29,21 @@ pub struct NewBookmark {
         url.message("http(s) URL을 입력해주세요"),
     )]
     url: String,
-    // A missing title falls back to the URL (part 4 reads it from the page)...
+    // No title: the page is read for one. A description or favicon the user sent, even as null,
+    // wins over the page's...
     #[fill(skip)]
     #[validate(max_length(500).message("제목은 500자 이하로 입력해주세요"))]
     title: Option<String>,
+    #[fill(skip)]
     #[validate(max_length(500).message("설명은 500자 이하로 입력해주세요"))]
-    description: Option<String>,
+    description: Sometimes<Option<String>>,
+    #[fill(skip)]
     #[serde(rename = "faviconUrl")]
     #[validate(
         max_length(2048).message("파비콘 URL이 올바르지 않습니다"),
         url.message("파비콘 URL이 올바르지 않습니다"),
     )]
-    favicon_url: Option<String>,
+    favicon_url: Sometimes<Option<String>>,
     // Blank items arrive as null (ConvertEmptyStringsToNull)...
     #[fill(skip)]
     #[serde(default)]
@@ -120,13 +125,35 @@ pub async fn show(user: Authenticated<User>, bookmark: Bookmark) -> laravel::Res
 
 pub async fn store(
     Authenticated(user): Authenticated<User>,
+    fetcher: Inject<Fetcher>,
     Valid(input): Valid<NewBookmark>,
 ) -> laravel::Result<Created<BookmarkResource>> {
     let tags = checked_tags(&input.tags)?;
-    let title = input.title.clone().unwrap_or_else(|| input.url.clone());
+    let mut title = input.title.clone().unwrap_or_else(|| input.url.clone());
+    let mut description = input.description.present().cloned().flatten();
+    let mut favicon_url = input.favicon_url.present().cloned().flatten();
+
+    if input.title.is_none()
+        && let Ok(meta) = page_meta::read(&fetcher, &input.url).await
+    {
+        title = meta.title.unwrap_or(title);
+        if input.description.is_missing() {
+            description = meta.description;
+        }
+        if input.favicon_url.is_missing() {
+            favicon_url = meta.favicon_url;
+        }
+    }
 
     let id = db::transaction(async |_tx| {
-        let bookmark = create!(Bookmark { user: &user, title: &title, ..&input }).await?;
+        let bookmark = create!(Bookmark {
+            user: &user,
+            title: &title,
+            description: description.as_deref(),
+            favicon_url: favicon_url.as_deref(),
+            ..&input
+        })
+        .await?;
         sync_tags(&user, &bookmark, &tags).await?;
 
         Ok(bookmark.id)
