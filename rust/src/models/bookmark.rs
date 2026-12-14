@@ -1,8 +1,9 @@
 use laravel::auth::{Access, policy};
-use laravel::model::{BelongsTo, BelongsToMany, Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, BelongsToMany, Faker, IntoCreate, create, factory, model, update};
 use laravel::time::Timestamp;
 use serde::Serialize;
 
+use crate::jobs::CaptureScreenshot;
 use crate::models::{Tag, User};
 
 #[model]
@@ -58,7 +59,7 @@ impl Bookmark {
             url: self.url.clone(),
             title: self.title.clone(),
             description: self.description.clone(),
-            thumbnail_url: None,
+            thumbnail_url: self.thumbnail_path.as_ref().map(|path| format!("/{path}")),
             thumbnail_status: self.thumbnail_status.clone(),
             favicon_url: self.favicon_url.clone(),
             tags: self.tags.iter().map(|tag| tag.name.clone()).collect(),
@@ -68,6 +69,17 @@ impl Bookmark {
             created_at: self.created_at,
             updated_at: self.updated_at,
         }
+    }
+}
+
+impl Bookmark {
+    /// Marks the thumbnail pending and queues a screenshot of the current URL. Inside a transaction,
+    /// the job is pushed once the transaction commits...
+    pub async fn queue_screenshot(&mut self) -> laravel::Result<()> {
+        update!(self { thumbnail_status: "pending" }).await?;
+        CaptureScreenshot { bookmark_id: self.id, url: self.url.clone() }.dispatch().await?;
+
+        Ok(())
     }
 }
 

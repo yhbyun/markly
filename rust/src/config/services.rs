@@ -6,6 +6,12 @@ pub struct Markly {
     pub google_client_id: Option<String>,
     #[env("GOOGLE_CLIENT_SECRET")]
     pub google_client_secret: Option<String>,
+    /// Empty: the first of /usr/bin/chromium, /usr/bin/chromium-browser, /usr/bin/google-chrome...
+    #[env("CHROMIUM_PATH")]
+    pub chromium_path: Option<String>,
+    /// Only when the worker runs as root, which needs Chromium's --no-sandbox...
+    #[env("SCREENSHOT_ALLOW_NO_SANDBOX", default = false)]
+    pub screenshot_allow_no_sandbox: bool,
 }
 
 impl Markly {
