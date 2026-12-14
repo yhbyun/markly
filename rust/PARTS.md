@@ -183,3 +183,21 @@ Docs: Inertia (`error_page` in `HandleInertiaRequests`, the `error` prop), Routi
 - `set_public` lives on the model, next to `queue_screenshot`; `update!` writes the flag, token and renamed path in
   one statement.
 - Browser check: the share page as a guest shows the card and owner name; `/s/nope` shows the error page.
+
+## part-08: scheduled tasks and cleanup
+
+Docs: Task Scheduling (`#[schedule::tasks]`, `schedule.command(..).every_ten_minutes().without_overlapping()`,
+`schedule:list`), Artisan Console (`#[command]`, `console.success`), Queues (`queue:flush --hours`), File Storage
+(`disk.files`, `last_modified`), Models (query `update()` with column setters, `pluck`), Testing (`app.command`,
+`app.travel`).
+
+- Same three tasks as PHP and Go. The logic lives in `support/cleanup.rs`; the commands in `console/cleanup.rs`
+  only print the counts. The starter's `inspire` command is gone.
+- PHP's `queue:prune-failed` is `queue:flush --hours=168` here, as in Go.
+- `Bookmark::query().filter(..).update().thumbnail_status("failed")` updates matching rows without loading them
+  and also sets `updated_at`.
+- **Testing difference:** `app.travel` moves `laravel::now()`, not file times, and the fake disk doesn't expose
+  its temp folder, so a test can't age files the way PHP (`touch`) and Go (`os.Chtimes`) do. `sweep_thumbnails`
+  takes the minimum age as a parameter instead: the command passes an hour, the test passes 1 hour (nothing
+  deleted) and then 0 (the orphan is deleted, the used file stays). The cutoff uses `SystemTime::now()` because
+  file times come from the real clock.
