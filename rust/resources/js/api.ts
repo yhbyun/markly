@@ -1,0 +1,201 @@
+/** 'none' = legacy bookmark (thumbnail from og:image, if any); otherwise the server screenshot state. */
+export type ThumbnailStatus = 'none' | 'pending' | 'ready' | 'failed';
+
+export interface Bookmark {
+    id: number;
+    url: string;
+    title: string | null;
+    description: string | null;
+    /** Absolute legacy og:image URL or a same-origin `/thumbnails/<file>.jpg` screenshot. */
+    thumbnailUrl: string | null;
+    thumbnailStatus: ThumbnailStatus;
+    faviconUrl: string | null;
+    tags: string[];
+    isFavorite: boolean;
+    isPublic: boolean;
+    shareUrl: string | null;
+    createdAt: string;
+    updatedAt: string;
+}
+
+/** Shape of the bookmark returned by the public share endpoint (owner-only fields may be absent). */
+export type PublicBookmark = Pick<Bookmark, 'url' | 'title' | 'description' | 'thumbnailUrl' | 'faviconUrl'> &
+    Partial<Pick<Bookmark, 'tags' | 'createdAt' | 'thumbnailStatus'>>;
+
+export interface BookmarkList {
+    items: Bookmark[];
+    /** Matching bookmarks in all pages. */
+    total: number;
+    /** Pass back as `cursor` for the next page; null on the last page. */
+    nextCursor: string | null;
+}
+
+export interface TagCount {
+    name: string;
+    count: number;
+}
+
+export interface PageMeta {
+    url: string;
+    title: string | null;
+    description: string | null;
+    thumbnailUrl: string | null;
+    faviconUrl: string | null;
+}
+
+export interface CreateBookmarkInput {
+    url: string;
+    title?: string;
+    description?: string;
+    faviconUrl?: string;
+    tags?: string[];
+    isFavorite?: boolean;
+}
+
+export interface UpdateBookmarkInput {
+    url?: string;
+    title?: string;
+    description?: string;
+    /** '' or null clears the stored value. */
+    faviconUrl?: string | null;
+    tags?: string[];
+    isFavorite?: boolean;
+    isPublic?: boolean;
+}
+
+export interface BookmarkQuery {
+    q?: string;
+    tag?: string;
+    favorite?: boolean;
+    /** `nextCursor` of the previous page. */
+    cursor?: string;
+    limit?: number;
+}
+
+export class ApiError extends Error {
+    readonly status: number;
+    constructor(status: number, message: string) {
+        super(message);
+        this.name = 'ApiError';
+        this.status = status;
+    }
+}
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
+const NETWORK_ERROR = '네트워크 연결을 확인해주세요';
+
+/** Fallback messages when the server did not send a usable `{error}` body. */
+export function statusMessage(status: number): string {
+    switch (status) {
+        case 0:
+            return NETWORK_ERROR;
+        case 400:
+            return '잘못된 요청입니다';
+        case 401:
+            return '로그인이 필요합니다';
+        case 403:
+            return '권한이 없습니다';
+        case 404:
+            return '찾을 수 없습니다';
+        case 419:
+            return '세션이 만료되었습니다. 새로고침해주세요';
+        case 409:
+            return '이미 존재하거나 충돌이 발생했습니다';
+        case 413:
+            return '요청 데이터가 너무 큽니다';
+        case 415:
+            return '지원하지 않는 요청 형식입니다';
+        case 429:
+            return '요청이 너무 많습니다. 잠시 후 다시 시도해주세요';
+        default:
+            return status >= 500 ? '서버 오류가 발생했습니다' : `요청에 실패했습니다 (${status})`;
+    }
+}
+
+let unauthorizedHandler: (() => void) | null = null;
+
+/** Registers a callback fired when a non-auth API request returns 401 (session expired). */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+    unauthorizedHandler = handler;
+}
+
+export async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    const init: RequestInit = { method, credentials: 'include', headers };
+    if (method !== 'GET') {
+        // The server requires a JSON content type on every mutating request (CSRF mitigation).
+        headers['Content-Type'] = 'application/json';
+        const xsrf = readCookie('XSRF-TOKEN');
+        if (xsrf) headers['X-XSRF-TOKEN'] = xsrf;
+        init.body = JSON.stringify(body ?? {});
+    }
+
+    let res: Response;
+    try {
+        res = await fetch(path, init);
+    } catch {
+        throw new ApiError(0, NETWORK_ERROR);
+    }
+
+    if (res.status === 401 || res.status === 419) unauthorizedHandler?.();
+
+    if (res.status === 204) return undefined as T;
+
+    const text = await res.text();
+    let data: unknown = null;
+    if (text) {
+        try {
+            data = JSON.parse(text);
+        } catch {
+            data = null;
+        }
+    }
+
+    if (!res.ok) {
+        throw new ApiError(res.status, errorMessage(res.status, data));
+    }
+    return data as T;
+}
+
+function readCookie(name: string): string | null {
+    const match = document.cookie.split('; ').find((part) => part.startsWith(`${name}=`));
+    return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
+}
+
+/** Laravel sends `{message}` (validation adds `errors`: the first field's first message is shown). */
+function errorMessage(status: number, data: unknown): string {
+    if (status === 429 || status >= 500) return statusMessage(status);
+    if (data && typeof data === 'object') {
+        const body = data as { message?: unknown; errors?: Record<string, unknown> };
+        const first = body.errors ? Object.values(body.errors)[0] : undefined;
+        if (Array.isArray(first) && typeof first[0] === 'string') return first[0];
+        if (typeof body.message === 'string' && body.message.trim() && status !== 401) return body.message;
+    }
+    return statusMessage(status);
+}
+
+function toQueryString(query: BookmarkQuery): string {
+    const params = new URLSearchParams();
+    if (query.q) params.set('q', query.q);
+    if (query.tag) params.set('tag', query.tag);
+    if (query.favorite) params.set('favorite', '1');
+    if (query.cursor) params.set('cursor', query.cursor);
+    if (query.limit) params.set('limit', String(query.limit));
+    const qs = params.toString();
+    return qs ? `?${qs}` : '';
+}
+
+export const api = {
+    listBookmarks: (query: BookmarkQuery) => request<BookmarkList>('GET', `/api/bookmarks${toQueryString(query)}`),
+    getBookmark: (id: number) => request<Bookmark>('GET', `/api/bookmarks/${id}`),
+    createBookmark: (input: CreateBookmarkInput) => request<Bookmark>('POST', '/api/bookmarks', input),
+    updateBookmark: (id: number, input: UpdateBookmarkInput) =>
+        request<Bookmark>('PATCH', `/api/bookmarks/${id}`, input),
+    deleteBookmark: (id: number) => request<void>('DELETE', `/api/bookmarks/${id}`),
+    /** Queue a fresh page screenshot; returns the bookmark with thumbnailStatus 'pending'. */
+    retryScreenshot: (id: number) => request<Bookmark>('POST', `/api/bookmarks/${id}/screenshot`),
+
+    tags: () => request<TagCount[]>('GET', '/api/tags'),
+    meta: (url: string) => request<PageMeta>('POST', '/api/meta', { url }),
+};
