@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{bookmarks, dashboard, favorites, google, page_meta, registrations, screenshots, sessions, tags, thumbnails};
+use crate::http::handlers::{bookmarks, dashboard, favorites, google, page_meta, registrations, screenshots, sessions, shares, tags, thumbnails};
 
 pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
@@ -44,6 +44,7 @@ pub fn routes(route: &mut Router) {
         });
     });
 
+    route.get("/s/{token}", shares::show);
     route.get("/thumbnails/{file}", thumbnails::show);
 
     route.fallback(async || laravel::abort(404));
