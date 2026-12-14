@@ -29,7 +29,7 @@ async fn creating_a_bookmark_returns_the_frontend_shape(app: Application) -> lar
             "isFavorite": true,
             "isPublic": false,
             "shareUrl": null,
-            "thumbnailStatus": "none",
+            "thumbnailStatus": "pending",
             "thumbnailUrl": null,
             "description": null,
         }))

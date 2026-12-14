@@ -2,6 +2,7 @@ use laravel::db;
 use laravel::http::{Created, NoContent};
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::storage;
 use serde::Serialize;
 use laravel::validation::{InvalidInput, Sometimes};
 
@@ -146,7 +147,7 @@ pub async fn store(
     }
 
     let id = db::transaction(async |_tx| {
-        let bookmark = create!(Bookmark {
+        let mut bookmark = create!(Bookmark {
             user: &user,
             title: &title,
             description: description.as_deref(),
@@ -155,6 +156,7 @@ pub async fn store(
         })
         .await?;
         sync_tags(&user, &bookmark, &tags).await?;
+        bookmark.queue_screenshot().await?;
 
         Ok(bookmark.id)
     })
@@ -174,10 +176,16 @@ pub async fn update(
         None => None,
     };
 
+    let old_url = bookmark.url.clone();
+
     db::transaction(async |_tx| {
         update!(bookmark { ..&input }).await?;
         if let Some(tags) = &tags {
             sync_tags(&user, &bookmark, tags).await?;
+        }
+        // A new URL is a new page: the old screenshot is wrong now...
+        if bookmark.url != old_url {
+            bookmark.queue_screenshot().await?;
         }
 
         Ok(())
@@ -190,11 +198,15 @@ pub async fn update(
 pub async fn destroy(user: Authenticated<User>, bookmark: Bookmark) -> laravel::Result<NoContent> {
     user.authorize(BookmarkPolicy::manage, &bookmark).await?;
 
+    let thumbnail = bookmark.thumbnail_path.clone();
     db::transaction(async |_tx| {
         bookmark.delete().await?;
         delete_unused_tags(&user).await
     })
     .await?;
+    if let Some(path) = &thumbnail {
+        storage::delete(path).await?;
+    }
 
     Ok(NoContent)
 }

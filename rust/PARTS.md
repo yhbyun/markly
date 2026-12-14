@@ -121,3 +121,29 @@ Docs: HTTP Client (dedicated `Client`, `configure_transport`, `stream()` + `chun
   edition 2024 and would leak into parallel tests. `no_proxy()` is in the code.
 - Live check against `/api/meta`: the 7 internal targets blocked, example.com, github.com (301 to https) and
   rust-lang.org read.
+
+## part-05: queued screenshots
+
+Docs: Queues (`#[derive(Queueable)]` + `#[job(tries, timeout)]`, `handle` with `Inject<T>` and `Section<T>`,
+`failed`, dispatching inside `db::transaction`, `discard` driver, `queue::fake()` + `assert_pushed_where`,
+`app.job(..).assert_succeeded()`), Processes (`Process::new(..).timeout(..).env(..).run()`, `process::fake()` with
+an `Invocation` closure, `assert_ran_where`, `assert_nothing_ran`), File Storage (`storage::put`/`delete`,
+`storage::response`, `storage::fake("local")`), Strings (`laravel::str::random`), Routing (`Params<String>`).
+
+- Same flow as PHP and Go: a new bookmark, a changed URL and "다시 시도" call `Bookmark::queue_screenshot`; the
+  job carries its URL and does nothing when the bookmark has moved on; the check repeats inside the transaction.
+- **No `afterCommit()` needed**, as in Go: `dispatch()` inside `db::transaction` waits for the commit.
+- **The egress proxy runs inside the worker** (`support::egress_proxy`): a tokio listener on 127.0.0.1:0 and a
+  task per connection, like Go's goroutines; PHP needs a child process. It uses the same `fetch::Policy` (ports,
+  blocked ranges, trusted addresses) as the metadata fetcher. CONNECT and absolute-URI http both handled.
+- Chromium writes the JPEG itself (`--screenshot=shot.jpeg`, no image crate); XDG dirs point at the capture's
+  temp dir; `--disable-dev-shm-usage`; refuses to run as root unless `SCREENSHOT_ALLOW_NO_SANDBOX`.
+- Tests: the test app's `QUEUE_CONNECTION` is `discard` (the starter uses `sync`, which would run Chromium in every
+  test that saves a bookmark), like Go. Job tests use `app.job(..)` with `process::fake()` writing the JPEG where
+  `--screenshot=` points; the proxy is real. `CHROMIUM_PATH=/bin/sh` in the test app so the path check passes
+  before the fake answers.
+- The thumbnail route checks the name by hand (22 letters/digits + `.jpg`); Rust routes constrain parameters by
+  type, not by regex like Go's `routing.Matches`.
+- A new bookmark answers `thumbnailStatus: "pending"` from here on (part 3's test changed).
+- Checked end to end with `queue:work` and real Chromium: example.com and rust-lang.org `ready`,
+  `127.0.0.1.nip.io` `failed` ("the page itself is blocked by the egress policy").
