@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{bookmarks, dashboard, favorites, google, registrations, sessions, tags};
+use crate::http::handlers::{bookmarks, dashboard, favorites, google, page_meta, registrations, sessions, tags};
 
 pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
@@ -35,6 +35,9 @@ pub fn routes(route: &mut Router) {
             route.delete("/bookmarks/{bookmark}", bookmarks::destroy);
             route.post("/bookmarks/{bookmark}/favorite", favorites::store);
             route.get("/tags", tags::index);
+            route
+                .post("/meta", page_meta::store)
+                .middleware(Throttle::per_minute(30).bucket("meta"));
         });
     });
 

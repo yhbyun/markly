@@ -6,6 +6,7 @@ use serde_json::json;
 use crate::http::middleware::HandleInertiaRequests;
 use crate::models::User;
 use crate::routes;
+use crate::support::fetch::{Fetcher, Policy};
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -22,6 +23,9 @@ pub fn configure() -> ApplicationBuilder {
                 .api(routes::api::routes)
                 .channels(routes::channels::routes)
                 .health("/up");
+        })
+        .with_services(|app| {
+            app.instance(Fetcher::new(Policy::default()));
         })
         .with_errors(|errors, _| {
             // An unknown id and someone else's bookmark get the same words, which the dashboard shows...
