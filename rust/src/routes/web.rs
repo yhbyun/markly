@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{dashboard, google, registrations, sessions};
+use crate::http::handlers::{bookmarks, dashboard, favorites, google, registrations, sessions, tags};
 
 pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
@@ -23,6 +23,19 @@ pub fn routes(route: &mut Router) {
     route.middleware(Authenticate).group(|route| {
         route.get("/", dashboard::show);
         route.post("/logout", sessions::destroy);
+
+        // JSON API for the dashboard, on the same session and CSRF protection as the pages...
+        route.prefix("/api").group(|route| {
+            route.get("/bookmarks", bookmarks::index);
+            route
+                .post("/bookmarks", bookmarks::store)
+                .middleware(Throttle::per_minute(60).bucket("bookmarks"));
+            route.get("/bookmarks/{bookmark}", bookmarks::show);
+            route.patch("/bookmarks/{bookmark}", bookmarks::update);
+            route.delete("/bookmarks/{bookmark}", bookmarks::destroy);
+            route.post("/bookmarks/{bookmark}/favorite", favorites::store);
+            route.get("/tags", tags::index);
+        });
     });
 
     route.fallback(async || laravel::abort(404));

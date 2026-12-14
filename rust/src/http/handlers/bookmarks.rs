@@ -1,0 +1,216 @@
+use laravel::db;
+use laravel::http::{Created, NoContent};
+use laravel::model::{create, update};
+use laravel::prelude::*;
+use serde::Serialize;
+use laravel::validation::{InvalidInput, Sometimes};
+
+use crate::models::{Bookmark, BookmarkPolicy, BookmarkResource, Tag, User};
+
+const MAX_TAGS: usize = 10;
+
+#[laravel::query]
+pub struct Filters {
+    #[default]
+    #[validate(max_length(30))]
+    tag: String,
+    #[default]
+    favorite: String,
+}
+
+#[laravel::input(fills = Bookmark)]
+#[validate(authenticated)]
+pub struct NewBookmark {
+    #[validate(
+        required.message("URL을 입력해주세요"),
+        max_length(2048).message("URL이 너무 깁니다"),
+        url.message("http(s) URL을 입력해주세요"),
+    )]
+    url: String,
+    // A missing title falls back to the URL (part 4 reads it from the page)...
+    #[fill(skip)]
+    #[validate(max_length(500).message("제목은 500자 이하로 입력해주세요"))]
+    title: Option<String>,
+    #[validate(max_length(500).message("설명은 500자 이하로 입력해주세요"))]
+    description: Option<String>,
+    #[serde(rename = "faviconUrl")]
+    #[validate(
+        max_length(2048).message("파비콘 URL이 올바르지 않습니다"),
+        url.message("파비콘 URL이 올바르지 않습니다"),
+    )]
+    favicon_url: Option<String>,
+    // Blank items arrive as null (ConvertEmptyStringsToNull)...
+    #[fill(skip)]
+    #[serde(default)]
+    #[validate(each(max_length(30).message("태그는 30자 이하로 입력해주세요")))]
+    tags: Vec<Option<String>>,
+    #[serde(rename = "isFavorite", default)]
+    is_favorite: bool,
+}
+
+/// A field left out stays as it is; a nullable field sent as null is cleared...
+#[laravel::input(fills = Bookmark)]
+#[validate(authenticated)]
+pub struct EditedBookmark {
+    #[validate(
+        required.message("URL을 입력해주세요"),
+        max_length(2048).message("URL이 너무 깁니다"),
+        url.message("http(s) URL을 입력해주세요"),
+    )]
+    url: Sometimes<String>,
+    #[validate(
+        required.message("제목을 입력해주세요"),
+        max_length(500).message("제목은 500자 이하로 입력해주세요"),
+    )]
+    title: Sometimes<String>,
+    #[validate(max_length(500).message("설명은 500자 이하로 입력해주세요"))]
+    description: Sometimes<Option<String>>,
+    #[serde(rename = "faviconUrl")]
+    #[validate(
+        max_length(2048).message("파비콘 URL이 올바르지 않습니다"),
+        url.message("파비콘 URL이 올바르지 않습니다"),
+    )]
+    favicon_url: Sometimes<Option<String>>,
+    #[fill(skip)]
+    #[validate(each(max_length(30).message("태그는 30자 이하로 입력해주세요")))]
+    tags: Sometimes<Vec<Option<String>>>,
+    #[serde(rename = "isFavorite")]
+    is_favorite: Sometimes<bool>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookmarkList {
+    items: Vec<BookmarkResource>,
+    total: usize,
+    next_cursor: Option<String>,
+}
+
+pub async fn index(
+    Authenticated(user): Authenticated<User>,
+    Query(filters): Query<Filters>,
+) -> laravel::Result<Json<BookmarkList>> {
+    let mut query = user.bookmarks().with(Bookmark::tags);
+
+    let tag = filters.tag.trim().to_lowercase();
+    if !tag.is_empty() {
+        query = query.has_where(Bookmark::tags, Tag::name.eq(tag));
+    }
+    if matches!(filters.favorite.as_str(), "1" | "true") {
+        query = query.filter(Bookmark::is_favorite.eq(true));
+    }
+
+    let bookmarks = query
+        .order_by(Bookmark::created_at.desc())
+        .order_by(Bookmark::id.desc())
+        .get()
+        .await?;
+
+    let items: Vec<_> = bookmarks.iter().map(Bookmark::resource).collect();
+
+    // Search and paging come in part 6...
+    Ok(Json(BookmarkList { total: items.len(), items, next_cursor: None }))
+}
+
+pub async fn show(user: Authenticated<User>, bookmark: Bookmark) -> laravel::Result<Json<BookmarkResource>> {
+    user.authorize(BookmarkPolicy::manage, &bookmark).await?;
+
+    Ok(Json(resource(bookmark.id).await?))
+}
+
+pub async fn store(
+    Authenticated(user): Authenticated<User>,
+    Valid(input): Valid<NewBookmark>,
+) -> laravel::Result<Created<BookmarkResource>> {
+    let tags = checked_tags(&input.tags)?;
+    let title = input.title.clone().unwrap_or_else(|| input.url.clone());
+
+    let id = db::transaction(async |_tx| {
+        let bookmark = create!(Bookmark { user: &user, title: &title, ..&input }).await?;
+        sync_tags(&user, &bookmark, &tags).await?;
+
+        Ok(bookmark.id)
+    })
+    .await?;
+
+    Ok(Created(resource(id).await?))
+}
+
+pub async fn update(
+    user: Authenticated<User>,
+    mut bookmark: Bookmark,
+    Valid(input): Valid<EditedBookmark>,
+) -> laravel::Result<Json<BookmarkResource>> {
+    user.authorize(BookmarkPolicy::manage, &bookmark).await?;
+    let tags = match input.tags.present() {
+        Some(names) => Some(checked_tags(names)?),
+        None => None,
+    };
+
+    db::transaction(async |_tx| {
+        update!(bookmark { ..&input }).await?;
+        if let Some(tags) = &tags {
+            sync_tags(&user, &bookmark, tags).await?;
+        }
+
+        Ok(())
+    })
+    .await?;
+
+    Ok(Json(resource(bookmark.id).await?))
+}
+
+pub async fn destroy(user: Authenticated<User>, bookmark: Bookmark) -> laravel::Result<NoContent> {
+    user.authorize(BookmarkPolicy::manage, &bookmark).await?;
+
+    db::transaction(async |_tx| {
+        bookmark.delete().await?;
+        delete_unused_tags(&user).await
+    })
+    .await?;
+
+    Ok(NoContent)
+}
+
+pub(crate) async fn resource(id: u64) -> laravel::Result<BookmarkResource> {
+    let bookmark = Bookmark::query().with(Bookmark::tags).find_or_fail(id).await?;
+
+    Ok(bookmark.resource())
+}
+
+/// Trims, lowercases and dedupes, keeping the order given; blank items are already null...
+fn checked_tags(names: &[Option<String>]) -> laravel::Result<Vec<String>> {
+    let mut tags: Vec<String> = Vec::new();
+    for name in names.iter().flatten() {
+        let tag = name.trim().to_lowercase();
+        if !tag.is_empty() && !tags.contains(&tag) {
+            tags.push(tag);
+        }
+    }
+
+    if tags.len() > MAX_TAGS {
+        let mut errors = InvalidInput::new();
+        errors.add("tags", "태그는 최대 10개까지 추가할 수 있습니다");
+        return Err(errors.into());
+    }
+
+    Ok(tags)
+}
+
+async fn sync_tags(user: &User, bookmark: &Bookmark, names: &[String]) -> laravel::Result<()> {
+    let mut ids = Vec::with_capacity(names.len());
+    for name in names {
+        let tag = Tag::first_or_create(Tag::user_id.eq(user.id) & Tag::name.eq(name), create!(Tag { .. })).await?;
+        ids.push(tag.id);
+    }
+
+    bookmark.tags().sync(&ids).await?;
+
+    delete_unused_tags(user).await
+}
+
+async fn delete_unused_tags(user: &User) -> laravel::Result<()> {
+    user.tags().doesnt_have(Tag::bookmarks).delete().await?;
+
+    Ok(())
+}

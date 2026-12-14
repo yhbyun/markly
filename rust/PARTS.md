@@ -59,3 +59,32 @@ Docs: Authentication (`Auth<User>`, `validate` + `login`, `remember`, `logout`, 
   `raw`), so the avatar copy isn't covered by a test here.
 - The `googleLogin = true` test builds its own app with `with_envs`, instead of mutating config like Go's test.
 - Factory column overrides chain after `create()`: `User::factory().create().email("...")`.
+
+## part-03: bookmarks CRUD and tags (many to many)
+
+Docs: Routing (`prefix`, route model binding `{bookmark}`), Requests (`#[laravel::query]` + `Query<T>`), Validation
+(`#[laravel::input(fills = Bookmark)]`, `#[fill(skip)]`, `Sometimes<T>`, `each(...)`, `url`), Models (`create!`
+with `..&input`, `update!`, `first_or_create`, `delete`), Model Relationships (`with`, `has_where`, `doesnt_have`,
+`with_count`, `order_by(Tag::bookmarks.count().desc())`, `sync`), Authorization (`#[policy]`,
+`Access::deny_as_not_found`, `user.authorize`), Database (`db::transaction`), Responses (`Json`, `Created`,
+`NoContent`), Error Handling (`with_errors` + `errors.respond`).
+
+- Same API as PHP and Go. Input structs keep snake_case Rust fields and take the frontend's camelCase keys with
+  `#[serde(rename = "faviconUrl")]`; fill structs write the column of the Rust field name.
+- A fill struct lists the only columns a request may write; `tags` and `title` are `#[fill(skip)]` and handled by
+  hand. Explicit fields before `..&input` win, so `create!(Bookmark { user: &user, title: &title, ..&input })`.
+- PATCH: `Sometimes<T>` fields, `update!(bookmark { ..&input })` skips the missing ones, `Sometimes<Option<T>>`
+  sent as null clears the column. Same idea as Go's `validation.Sometimes`.
+- Blank tags: `Vec<Option<String>>` accepts the nulls the default middleware makes of `""` (Go hit the same thing
+  and used `[]*string`).
+- Ownership: route model binding loads the bookmark (404 if missing), then `BookmarkPolicy::manage` denies with
+  `Access::deny_as_not_found()`. `errors.respond` turns any JSON 404 under `/api/bookmarks/` into
+  `{"message":"북마크를 찾을 수 없습니다"}`, like Go's `renderError` and PHP's exception renderer.
+- **Difference from Go:** the tag list can order by the relationship count in SQL
+  (`order_by(Tag::bookmarks.count().desc())`); Go's `WithCount` couldn't, so it sorted in Go.
+- `first_or_create(Tag::user_id.eq(..) & Tag::name.eq(..), create!(Tag { .. }))`: the `eq` values in the condition
+  fill the new row, `..` says so to the compile-time required-column check.
+- Queries inside `db::transaction`'s closure join the transaction without passing `tx` around.
+- Browser check: login, list, tag counts and a favorite toggle (the dashboard PATCHes `isFavorite`, CSRF via the
+  XSRF-TOKEN cookie) work against the shared frontend.
+- Listing returns every bookmark with `nextCursor: null` for now: search and cursor paging come in part 6.
