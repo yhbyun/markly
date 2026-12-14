@@ -230,3 +230,32 @@ Tests were written with every part; this part adds the full user story and takes
 - Compared with Go: the process fake hands the closure an `Invocation` with `arguments()` (`OsStr`) and `env(name)`;
   the social fake's user has no avatar setter, so the avatar isn't asserted. There is no `-race` step to add: the
   compiler rejects data races in safe code.
+
+## part-10: ready to deploy (not deployed)
+
+Docs: Deployment (`cargo build --release`, what goes on the server, `SERVER_HOST`, graceful stop, `migrate --force`,
+queue workers and the scheduler, `/up`), Middleware (`#[middleware]`, `middleware.append`, built-in
+`SecurityHeaders`, `trust_proxies`, trusted hosts), Requests (`is_secure`), Configuration (`config.section`).
+
+- `Dockerfile`: Node stage for the assets, Rust stage for one release binary (migrations built in), runtime
+  `debian:trixie-slim` with the binary, `public/`, `resources/views/` (the root view is read at run time, unlike
+  Go's embedded views), `chromium` and `fonts-noto-cjk`. No web server process, as in Go.
+- `compose.yaml` and `docker/entrypoint.sh` are Go's with the image name changed: one image, `web` / `queue`
+  (`./app queue:work`) / `scheduler` (`./app schedule:work`), one `storage` volume, migrations only in `web`.
+- Security headers: `SecurityHeaders` already sends `X-Frame-Options: SAMEORIGIN` and `nosniff`; the app's
+  `security_headers` middleware adds `Referrer-Policy` and, in production, the CSP, with `upgrade-insecure-requests`
+  only when `request.is_secure()`. `TRUSTED_PROXIES` (comma-separated, in the `Markly` section) fills
+  `trust_proxies`.
+- **Setup closures read config from their argument:** `laravel::config()` panics inside `with_middleware`, because
+  the application isn't built yet; `config.section::<Markly>()` works.
+- Production answers only the `APP_URL` host (trusted hosts are on by default, as in Go); the test checks a 400 for
+  another host.
+- **Testing production:** `refresh_database` refuses to run unless `APP_ENV=testing`, so the production header tests
+  build their own application without it (the login page needs no tables).
+- Container run (podman, 3 containers in a pod, shared volume, not `podman compose`): migrations in `web`, `/up`
+  200, headers as above without `upgrade-insecure-requests` on plain http, signup, two bookmarks with page titles,
+  both screenshots `ready` (about 1 s each in the worker) with the sandbox on. Image 975 MB (Go 964 MB, PHP
+  1.48 GB); almost all of it is Chromium.
+- Gotcha: rootless podman forwards the port on IPv4 only, so `http://localhost:8768` failed in the browser
+  (it tried `::1`); `APP_URL` has to name the host the browser uses, because production checks the Host header.
+- Not done: a real deploy, TLS, backups of the SQLite volume, the benchmark.

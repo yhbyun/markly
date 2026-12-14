@@ -1,0 +1,40 @@
+# Markly (Rust) in three processes from one image: web, queue worker, scheduler.
+#   APP_KEY=base64:... APP_URL=https://markly.example.com podman compose up -d
+x-app: &app
+  build: .
+  image: markly-rust
+  restart: unless-stopped
+  volumes:
+    - storage:/app/storage
+  environment: &env
+    APP_KEY: ${APP_KEY:?set APP_KEY (./app key:generate --show)}
+    APP_URL: ${APP_URL:-http://localhost:8080}
+    GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    # The TLS proxy in front of the web container, e.g. "*" or "10.0.0.0/8".
+    TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+
+services:
+  web:
+    <<: *app
+    environment:
+      <<: *env
+      RUN_MIGRATIONS: "1"
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/up"]
+      interval: 30s
+
+  queue:
+    <<: *app
+    command: ["./app", "queue:work"]
+    depends_on: [web]
+
+  scheduler:
+    <<: *app
+    command: ["./app", "schedule:work"]
+    depends_on: [web]
+
+volumes:
+  storage:

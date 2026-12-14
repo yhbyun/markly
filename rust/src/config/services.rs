@@ -12,6 +12,9 @@ pub struct Markly {
     /// Only when the worker runs as root, which needs Chromium's --no-sandbox...
     #[env("SCREENSHOT_ALLOW_NO_SANDBOX", default = false)]
     pub screenshot_allow_no_sandbox: bool,
+    /// Comma-separated addresses or networks of the TLS proxy in front of the server; empty trusts none...
+    #[env("TRUSTED_PROXIES", default = "")]
+    pub trusted_proxies: String,
 }
 
 impl Markly {
