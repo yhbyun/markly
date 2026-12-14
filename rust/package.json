@@ -24,7 +24,8 @@
         "react-dom": "^19.3.0",
         "tailwindcss": "^4.3.3",
         "typescript": "^5.9.3",
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+        "lucide-react": "^1.89.0"
     },
     "devDependencies": {
         "@types/node": "^22.13.5",

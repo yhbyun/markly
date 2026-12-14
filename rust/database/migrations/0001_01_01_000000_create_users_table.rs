@@ -4,10 +4,13 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("users", |table| {
             table.id();
-            table.string("name");
+            table.string("name").nullable();
             table.string("email").unique();
             table.timestamp("email_verified_at").nullable();
-            table.string("password");
+            // Null for accounts that only sign in with Google...
+            table.string("password").nullable();
+            table.string("avatar_url").nullable();
+            table.string("google_id").nullable().unique();
             table.remember_token();
             table.timestamps();
         })
