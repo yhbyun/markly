@@ -259,3 +259,10 @@ queue workers and the scheduler, `/up`), Middleware (`#[middleware]`, `middlewar
 - Gotcha: rootless podman forwards the port on IPv4 only, so `http://localhost:8768` failed in the browser
   (it tried `::1`); `APP_URL` has to name the host the browser uses, because production checks the Host header.
 - Not done: a real deploy, TLS, backups of the SQLite volume, the benchmark.
+
+## upgrade: laravel-rust 0.4.0
+
+On top of part-10; the part tags stay on 0.3. The breaking changes in the crate's `docs/upgrade.md`
+(`#[validate]` choice lists in brackets, `load_where`, `laravel::str::Ulid`, `TypesenseEngine`) don't touch Markly:
+only `Cargo.toml` changed, and all tests pass. Behavior change worth a line in part 2: "remember me" cookies now
+carry an expiration date that Laravel checks.
