@@ -52,7 +52,7 @@ func TestANewBookmarkQueuesAScreenshotOfItsURL(t *testing.T) {
 func TestOnlyAChangedURLQueuesANewScreenshot(t *testing.T) {
 	client, user := actingUser(t)
 	queued := queuetest.New(client)
-	bookmark := client.Create(factories.Bookmark.For("user", user), func(b *models.Bookmark) { b.URL = "https://example.com/a" })
+	bookmark := client.Create(factories.Bookmark.For(user), func(b *models.Bookmark) { b.URL = "https://example.com/a" })
 	path := fmt.Sprintf("/api/bookmarks/%d", bookmark.ID)
 
 	client.PatchJSON(path, map[string]any{"title": "Renamed"}).AssertOK()
@@ -67,7 +67,7 @@ func TestOnlyAChangedURLQueuesANewScreenshot(t *testing.T) {
 func TestRetryQueuesAgain(t *testing.T) {
 	client, user := actingUser(t)
 	queued := queuetest.New(client)
-	bookmark := client.Create(factories.Bookmark.For("user", user), func(b *models.Bookmark) { b.ThumbnailStatus = "failed" })
+	bookmark := client.Create(factories.Bookmark.For(user), func(b *models.Bookmark) { b.ThumbnailStatus = "failed" })
 
 	client.PostJSON(fmt.Sprintf("/api/bookmarks/%d/screenshot", bookmark.ID), nil).AssertJSONPath("thumbnailStatus", "pending")
 	queued.AssertPushedTimes[jobs.CaptureScreenshot](1)
@@ -79,7 +79,7 @@ func TestTheJobStoresTheImageAndReplacesTheOldOne(t *testing.T) {
 	if err := storage.Put(client.Context(), "thumbnails/old.jpg", []byte("old")); err != nil {
 		t.Fatal(err)
 	}
-	bookmark := client.Create(factories.Bookmark.For("user", user), func(b *models.Bookmark) {
+	bookmark := client.Create(factories.Bookmark.For(user), func(b *models.Bookmark) {
 		b.URL = "https://example.com/page"
 		b.ThumbnailPath = new("thumbnails/old.jpg")
 	})
@@ -137,7 +137,7 @@ func TestDeletingABookmarkDeletesItsImage(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
 	user := client.Create(factories.User)
 	_ = storage.Put(client.Context(), "thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg", []byte(fakeJPEG))
-	bookmark := client.Create(factories.Bookmark.For("user", user), func(b *models.Bookmark) {
+	bookmark := client.Create(factories.Bookmark.For(user), func(b *models.Bookmark) {
 		b.ThumbnailPath = new("thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg")
 	})
 

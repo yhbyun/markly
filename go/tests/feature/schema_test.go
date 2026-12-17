@@ -14,10 +14,10 @@ import (
 func TestABookmarkBelongsToManyTagsAndBack(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	bookmark := client.Create(factories.Bookmark.For("user", user))
-	tags := client.CreateMany(2, factories.Tag.For("user", user))
+	bookmark := client.Create(factories.Bookmark.For(user))
+	tags := client.CreateMany(2, factories.Tag.For(user))
 
-	if err := model.Attach(client.Context(), &bookmark, "tags", tags[0].ID, tags[1].ID); err != nil {
+	if err := model.AttachTo(client.Context(), &bookmark, "tags", tags[0].ID, tags[1].ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -43,8 +43,8 @@ func TestTagNamesAreUniquePerUser(t *testing.T) {
 	user := client.Create(factories.User)
 	other := client.Create(factories.User)
 
-	client.Create(factories.Tag.For("user", user), func(tag *models.Tag) { tag.Name = "php" })
-	client.Create(factories.Tag.For("user", other), func(tag *models.Tag) { tag.Name = "php" })
+	client.Create(factories.Tag.For(user), func(tag *models.Tag) { tag.Name = "php" })
+	client.Create(factories.Tag.For(other), func(tag *models.Tag) { tag.Name = "php" })
 
 	err := model.Create(client.Context(), &models.Tag{UserID: user.ID, Name: "php"})
 	if !db.IsUniqueViolation(err) {
@@ -55,9 +55,9 @@ func TestTagNamesAreUniquePerUser(t *testing.T) {
 func TestDeletingAUserDeletesTheirBookmarksTagsAndLinks(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	bookmark := client.Create(factories.Bookmark.For("user", user))
-	tag := client.Create(factories.Tag.For("user", user))
-	if err := model.Attach(client.Context(), &bookmark, "tags", tag.ID); err != nil {
+	bookmark := client.Create(factories.Bookmark.For(user))
+	tag := client.Create(factories.Tag.For(user))
+	if err := model.AttachTo(client.Context(), &bookmark, "tags", tag.ID); err != nil {
 		t.Fatal(err)
 	}
 

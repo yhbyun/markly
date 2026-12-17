@@ -112,7 +112,7 @@ func Index(r *web.Request) *web.Response {
 		})
 	}
 	if tag := strings.ToLower(strings.TrimSpace(filters.Tag)); tag != "" {
-		query = query.WhereHas("tags", func(q *model.Builder[models.Tag]) *model.Builder[models.Tag] {
+		query = query.HasWhere("tags", func(q *model.Builder[models.Tag]) *model.Builder[models.Tag] {
 			return q.Where("name", "=", tag)
 		})
 	}

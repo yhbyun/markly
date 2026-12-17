@@ -203,3 +203,16 @@ Requests (`r.IsSecure`).
   `ready` with the sandbox on. Verified with podman (3 containers in a pod, shared volume), not `podman compose`
   (needs the podman API socket).
 - Not done: a real deploy, TLS, backups of the SQLite volume, the benchmark.
+
+## upgrade: go.laravel.com v0.4.0
+
+On top of part-10; the part tags stay on v0.3.0. From `docs/upgrade.md` in the module:
+
+- Relationship names moved to the end or are inferred: `factories.Bookmark.For("user", user)` is now `For(user)`
+  (one `belongs_to User` relationship, so the name is inferred).
+- Attaching by id needs the named form: `model.Attach(ctx, &b, "tags", ids...)` is now `model.AttachTo(...)`.
+  `model.Attach(ctx, &b, tag)` with models alone infers the relationship.
+- `WhereHas` is now `HasWhere`.
+- A factory `For(User)` on a model without a `belongs_to` User field still panics at init, now with
+  `model: Tag has no relationship that factory.For can use for models.User`.
+- Not adopted (optional): embedding `model.Model` to track loaded relationships.

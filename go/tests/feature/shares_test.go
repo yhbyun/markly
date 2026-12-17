@@ -31,7 +31,7 @@ func publish(t *testing.T, client *laraveltest.Client, bookmark models.Bookmark,
 func TestAPublicBookmarkIsVisibleToAnyoneWithTheLink(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User, func(u *models.User) { u.Name = new("공유자") })
-	bookmark := client.Create(factories.Bookmark.For("user", owner), func(b *models.Bookmark) { b.Title = "공개 글" })
+	bookmark := client.Create(factories.Bookmark.For(owner), func(b *models.Bookmark) { b.Title = "공개 글" })
 
 	shareURL := publish(t, client.ActingAs(&owner), bookmark, true)
 	if !regexp.MustCompile(`^/s/[A-Za-z0-9]{22}$`).MatchString(shareURL) {
@@ -52,7 +52,7 @@ func TestMakingItPrivateKillsTheLinkAndTheScreenshotURL(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
 	owner := client.Create(factories.User)
 	_ = storage.Put(client.Context(), "thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg", []byte(fakeJPEG))
-	bookmark := client.Create(factories.Bookmark.For("user", owner), func(b *models.Bookmark) {
+	bookmark := client.Create(factories.Bookmark.For(owner), func(b *models.Bookmark) {
 		b.ThumbnailPath = new("thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg")
 	})
 	acting := client.ActingAs(&owner)
@@ -74,7 +74,7 @@ func TestMakingItPrivateKillsTheLinkAndTheScreenshotURL(t *testing.T) {
 func TestSharingAgainGivesANewLinkAndSavingAgainKeepsIt(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
-	bookmark := client.Create(factories.Bookmark.For("user", owner))
+	bookmark := client.Create(factories.Bookmark.For(owner))
 	acting := client.ActingAs(&owner)
 
 	first := publish(t, acting, bookmark, true)

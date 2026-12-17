@@ -31,7 +31,7 @@ func (p listPage) ids() []int64 {
 func TestPagesFollowTheCursorAndIgnoreDeletesInBetween(t *testing.T) {
 	client, user := actingUser(t)
 	now := time.Now()
-	bookmarks := client.CreateMany(5, factories.Bookmark.For("user", user), func(b *models.Bookmark) { b.CreatedAt = now })
+	bookmarks := client.CreateMany(5, factories.Bookmark.For(user), func(b *models.Bookmark) { b.CreatedAt = now })
 	var newestFirst []int64
 	for _, b := range bookmarks {
 		newestFirst = append([]int64{b.ID}, newestFirst...)
@@ -59,7 +59,7 @@ func TestPagesFollowTheCursorAndIgnoreDeletesInBetween(t *testing.T) {
 
 func TestSearchMatchesTitleDescriptionAndURLLiterally(t *testing.T) {
 	client, user := actingUser(t)
-	mine := factories.Bookmark.For("user", user)
+	mine := factories.Bookmark.For(user)
 	title := client.Create(mine, func(b *models.Bookmark) { b.Title = "Eloquent tips"; b.URL = "https://a.example.com" })
 	description := client.Create(mine, func(b *models.Bookmark) {
 		b.Title = "x"

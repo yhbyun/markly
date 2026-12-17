@@ -64,13 +64,13 @@ func TestValidationMessagesAreKorean(t *testing.T) {
 
 func TestListingIsNewestFirstAndFiltersByTagAndFavorite(t *testing.T) {
 	client, user := actingUser(t)
-	old := client.Create(factories.Bookmark.For("user", user), func(b *models.Bookmark) {
+	old := client.Create(factories.Bookmark.For(user), func(b *models.Bookmark) {
 		b.CreatedAt = time.Now().Add(-24 * time.Hour)
 	})
-	fresh := client.Create(factories.Bookmark.For("user", user).State(factories.Favorite))
+	fresh := client.Create(factories.Bookmark.For(user).State(factories.Favorite))
 	client.Create(factories.Bookmark) // someone else's
-	tag := client.Create(factories.Tag.For("user", user), func(tag *models.Tag) { tag.Name = "php" })
-	if err := model.Attach(client.Context(), &old, "tags", tag.ID); err != nil {
+	tag := client.Create(factories.Tag.For(user), func(tag *models.Tag) { tag.Name = "php" })
+	if err := model.AttachTo(client.Context(), &old, "tags", tag.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -84,7 +84,7 @@ func TestListingIsNewestFirstAndFiltersByTagAndFavorite(t *testing.T) {
 
 func TestUpdatingChangesOnlyTheFieldsSent(t *testing.T) {
 	client, user := actingUser(t)
-	bookmark := client.Create(factories.Bookmark.For("user", user), func(b *models.Bookmark) {
+	bookmark := client.Create(factories.Bookmark.For(user), func(b *models.Bookmark) {
 		b.Title = "Old"
 		b.Description = new("Keep me")
 	})
@@ -101,7 +101,7 @@ func TestUpdatingChangesOnlyTheFieldsSent(t *testing.T) {
 
 func TestTagsNobodyUsesAnyMoreAreDeleted(t *testing.T) {
 	client, user := actingUser(t)
-	bookmark := client.Create(factories.Bookmark.For("user", user))
+	bookmark := client.Create(factories.Bookmark.For(user))
 	path := fmt.Sprintf("/api/bookmarks/%d", bookmark.ID)
 
 	client.PatchJSON(path, map[string]any{"tags": []string{"a", "b"}}).AssertOK()
@@ -114,7 +114,7 @@ func TestTagsNobodyUsesAnyMoreAreDeleted(t *testing.T) {
 
 func TestFavoriteToggles(t *testing.T) {
 	client, user := actingUser(t)
-	bookmark := client.Create(factories.Bookmark.For("user", user))
+	bookmark := client.Create(factories.Bookmark.For(user))
 	path := fmt.Sprintf("/api/bookmarks/%d/favorite", bookmark.ID)
 
 	client.PostJSON(path, nil).AssertJSONPath("isFavorite", true)
@@ -136,7 +136,7 @@ func TestSomeoneElsesBookmarkLooksLikeAMissingOne(t *testing.T) {
 
 func TestTagsComeWithCountsMostUsedFirst(t *testing.T) {
 	client, user := actingUser(t)
-	bookmarks := client.CreateMany(2, factories.Bookmark.For("user", user))
+	bookmarks := client.CreateMany(2, factories.Bookmark.For(user))
 	client.PatchJSON(fmt.Sprintf("/api/bookmarks/%d", bookmarks[0].ID), map[string]any{"tags": []string{"php", "go"}})
 	client.PatchJSON(fmt.Sprintf("/api/bookmarks/%d", bookmarks[1].ID), map[string]any{"tags": []string{"php"}})
 

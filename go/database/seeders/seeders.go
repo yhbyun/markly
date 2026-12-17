@@ -42,7 +42,7 @@ func database(ctx context.Context) error {
 		if err := model.Create(ctx, &b); err != nil {
 			return err
 		}
-		if err := model.Attach(ctx, &b, "tags", tags[0].ID, tags[i+1].ID); err != nil {
+		if err := model.AttachTo(ctx, &b, "tags", tags[0].ID, tags[i+1].ID); err != nil {
 			return err
 		}
 	}
