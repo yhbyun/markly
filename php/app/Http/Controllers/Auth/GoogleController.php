@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Socialite\Contracts\User as GoogleUser;
 use Laravel\Socialite\Facades\Socialite;
@@ -34,7 +35,7 @@ class GoogleController extends Controller
         $user = $this->findOrCreate($google);
 
         if (! $user) {
-            return $this->failed('이 이메일로 가입된 계정이 있습니다. 이메일로 로그인해주세요');
+            return $this->failed('Google 계정의 이메일이 인증되지 않았습니다. 이메일로 로그인하거나 가입해주세요');
         }
 
         Auth::login($user, remember: true);
@@ -44,8 +45,8 @@ class GoogleController extends Controller
     }
 
     /**
-     * Same Google account: log in. Same verified email: link the Google account to it.
-     * Otherwise: a new account without a password.
+     * Same Google account: log in. Otherwise Google must vouch for the email: link the account
+     * with that email, or create a new one without a password.
      */
     private function findOrCreate(GoogleUser $google): ?User
     {
@@ -55,15 +56,15 @@ class GoogleController extends Controller
             return $user;
         }
 
+        // An address Google hasn't verified could belong to anyone: don't link it, don't create it.
+        if (! ($google->getRaw()['email_verified'] ?? false)) {
+            return null;
+        }
+
         $email = Str::lower((string) $google->getEmail());
         $existing = User::where('email', $email)->first();
 
         if ($existing) {
-            // Linking an unverified address would hand the account to whoever typed it at Google.
-            if (! ($google->getRaw()['email_verified'] ?? false)) {
-                return null;
-            }
-
             $existing->forceFill([
                 'google_id' => $google->getId(),
                 'avatar_url' => $existing->avatar_url ?? $google->getAvatar(),
@@ -82,6 +83,12 @@ class GoogleController extends Controller
             }
 
             $existing->save();
+
+            // AuthenticateSession skips users without a password, so clearing it doesn't end
+            // the sessions already open with it. Delete them (the session driver is database).
+            if ($existing->wasChanged('password')) {
+                DB::table('sessions')->where('user_id', $existing->id)->delete();
+            }
 
             return $existing;
         }

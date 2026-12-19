@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\User as GoogleUser;
 use Tests\TestCase;
@@ -81,6 +82,34 @@ class GoogleLoginTest extends TestCase
 
         $this->assertGuest();
         $this->assertNull(User::sole()->google_id);
+    }
+
+    public function test_linking_ends_the_sessions_opened_with_the_dropped_password(): void
+    {
+        $squatter = User::factory()->unverified()->create(['email' => 'person@gmail.com']);
+        DB::table('sessions')->insert([
+            'id' => 'squatter-session',
+            'user_id' => $squatter->id,
+            'payload' => '',
+            'last_activity' => now()->timestamp,
+        ]);
+        $this->google();
+
+        $this->get('/auth/google/callback')->assertRedirect('/');
+
+        $this->assertDatabaseMissing('sessions', ['id' => 'squatter-session']);
+    }
+
+    public function test_an_unverified_google_email_gets_no_account(): void
+    {
+        $this->google(['email_verified' => false]);
+
+        $this->get('/auth/google/callback')
+            ->assertRedirect('/login')
+            ->assertSessionHasErrors(['email' => 'Google 계정의 이메일이 인증되지 않았습니다. 이메일로 로그인하거나 가입해주세요']);
+
+        $this->assertGuest();
+        $this->assertDatabaseCount('users', 0);
     }
 
     public function test_the_login_page_shows_the_google_button_only_when_configured(): void
