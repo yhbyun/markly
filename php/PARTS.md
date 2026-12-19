@@ -6,7 +6,7 @@ One commit and tag per part (`git diff part-0N-1 part-0N`). Notes for writing th
 
 Docs: Migrations, Eloquent (relationships: one to many, many to many), Factories, Seeding, Inertia (server-side setup), Vite.
 
-- `laravel new --php --database sqlite --phpunit`, no starter kit: the React frontend is shared with the Go and Rust versions
+- `laravel new --php --database sqlite --phpunit`, no starter kit (tests moved to Pest later: see "tests moved to Pest" at the end): the React frontend is shared with the Go and Rust versions
   (copied from `~/work/markly-rust/resources/js`), wired with `inertiajs/inertia-laravel` 3.8 and `@inertiajs/vite`.
 - Schema follows the original Markly (users, bookmarks, tags, pivot) in Laravel conventions:
   `timestamps`, `remember_token`, pivot named `bookmark_tag`. Dropped `token_version` (JWT invalidation; sessions don't need it).
@@ -228,3 +228,17 @@ PHP created an account for it (and marked it verified), and Go/Rust said "an acc
 when none did. Linking in PHP also deletes the account's rows in `sessions`: `AuthenticateSession` returns early for
 a user without a password, so clearing the password alone left the squatter's open sessions working. In Go and Rust,
 clearing the password ends the sessions and remember cookies made with it (their social login docs).
+
+## tests moved to Pest
+
+The posts show Pest, the default for a new Laravel project and what the first series used, so the posts now say
+`laravel new ... --pest`. Converted with `pest --drift tests` (run without the `AI_AGENT` env var, or Pest switches
+to its agent output and rejects the argument), then cleaned up by hand:
+
+- `tests/Pest.php` binds `Tests\TestCase` for `Feature` and `Unit` (both unit tests used the Laravel test case).
+- Shared helpers moved there: `FAKE_JPEG` (was a class constant in two files) and `fakeBrowser()` (was a static
+  method of `ScreenshotTakerTest`, also called from `FullFlowTest`).
+- `expectException` became `expect(fn () => ...)->toThrow(...)`, data providers became inline `->with([...])`.
+- 95 tests, 350 assertions, serial and `--parallel`. The part tags still point at the PHPUnit code; tag `pest`
+  marks this commit.
+
