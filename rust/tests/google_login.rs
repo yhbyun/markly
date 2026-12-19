@@ -89,6 +89,19 @@ async fn an_unverified_google_email_never_takes_over_an_account(app: Application
 }
 
 #[laravel::test]
+async fn an_unverified_google_email_gets_no_account(app: Application) {
+    let _social = social::fake().with(Provider::GOOGLE, google_person(false));
+
+    app.get("/auth/google/callback")
+        .await
+        .assert_redirect_to("/login")
+        .assert_invalid_messages(&[("email", "Google 계정의 이메일이 인증되지 않았습니다. 이메일로 로그인하거나 가입해주세요")])
+        .assert_guest();
+
+    app.assert_database_count("users", 0).await;
+}
+
+#[laravel::test]
 async fn cancelling_at_google_goes_back_to_login(app: Application) {
     let _social = social::fake().denied(Provider::GOOGLE);
 
