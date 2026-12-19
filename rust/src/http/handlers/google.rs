@@ -20,7 +20,7 @@ pub async fn callback(auth: Auth<User>) -> laravel::Result<Redirect> {
     };
 
     let Some(user) = find_or_create(&profile).await? else {
-        return Ok(failed("이 이메일로 가입된 계정이 있습니다. 이메일로 로그인해주세요"));
+        return Ok(failed("Google 계정의 이메일이 인증되지 않았습니다. 이메일로 로그인하거나 가입해주세요"));
     };
 
     auth.login(&user).remember(true).await?;
