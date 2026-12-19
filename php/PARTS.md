@@ -219,3 +219,12 @@ account whose email this app never verified now removes that account's password 
 email verified. Before, someone who signed up first with another person's address kept a working password after
 the owner linked Google (account pre-hijacking). New Google accounts are marked verified too. The part-02 tag
 still points at the old code; the post should show this commit.
+
+## fix after the 0.4 upgrade: unverified Google emails, open sessions
+
+Written for the part 2 post. An email Google hasn't verified now gets no account and no link, in all three versions,
+with one message ("Google 계정의 이메일이 인증되지 않았습니다..."), as the Go and Rust social login docs do. Before,
+PHP created an account for it (and marked it verified), and Go/Rust said "an account with this email exists" even
+when none did. Linking in PHP also deletes the account's rows in `sessions`: `AuthenticateSession` returns early for
+a user without a password, so clearing the password alone left the squatter's open sessions working. In Go and Rust,
+clearing the password ends the sessions and remember cookies made with it (their social login docs).
