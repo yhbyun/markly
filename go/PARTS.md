@@ -216,3 +216,10 @@ On top of part-10; the part tags stay on v0.3.0. From `docs/upgrade.md` in the m
 - A factory `For(User)` on a model without a `belongs_to` User field still panics at init, now with
   `model: Tag has no relationship that factory.For can use for models.User`.
 - Not adopted (optional): embedding `model.Model` to track loaded relationships.
+
+## fix: tag counts ordered in SQL
+
+Written for the part 3 post. The part-03 note above says `WithCount` can't be ordered by in the query, so the
+handler sorted in Go. That was wrong: `OrderByCountDesc("bookmarks")` (model-relationships.md, "Counting related
+models" and the leaderboard example) exists in 0.3 and 0.4. `handlers/tags` now orders in SQL like PHP and Rust;
+`TestTagsComeWithCountsMostUsedFirst` checks an order that differs from name order.
