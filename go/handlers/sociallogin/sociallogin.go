@@ -35,7 +35,7 @@ func Callback(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if user == nil {
-		return failed("이 이메일로 가입된 계정이 있습니다. 이메일로 로그인해주세요")
+		return failed("Google 계정의 이메일이 인증되지 않았습니다. 이메일로 로그인하거나 가입해주세요")
 	}
 
 	if err := auth.Login(r, user, true); err != nil {

@@ -86,6 +86,17 @@ func TestAnUnverifiedGoogleEmailNeverTakesOverAnAccount(t *testing.T) {
 	}
 }
 
+func TestAnUnverifiedGoogleEmailGetsNoAccount(t *testing.T) {
+	client := tests.New(t)
+
+	client.FakeSocial(social.Google, googleProfile(false)).Get("/auth/google/callback").
+		AssertRedirect("/login").
+		AssertInvalidMessage("email", "Google 계정의 이메일이 인증되지 않았습니다. 이메일로 로그인하거나 가입해주세요").
+		AssertGuest()
+
+	client.AssertDatabaseCount("users", 0)
+}
+
 func TestCancellingAtGoogleGoesBackToLogin(t *testing.T) {
 	client := tests.New(t)
 
