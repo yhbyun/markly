@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Bookmark;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -86,4 +87,16 @@ test('a page that cannot be read still saves the bookmark', function () {
     $this->postJson('/api/bookmarks', ['url' => 'https://example.com/down'])
         ->assertCreated()
         ->assertJsonPath('title', 'https://example.com/down');
+});
+
+test('reading pages has a limit of its own', function () {
+    Http::fake(['example.com/*' => Http::response('<title>x</title>', 200, ['Content-Type' => 'text/html'])]);
+    $bookmark = Bookmark::factory()->for(auth()->user())->create();
+
+    foreach (range(1, 30) as $i) {
+        $this->postJson('/api/meta', ['url' => 'https://example.com/'])->assertOk();
+    }
+
+    $this->postJson('/api/meta', ['url' => 'https://example.com/'])->assertTooManyRequests();
+    $this->postJson("/api/bookmarks/{$bookmark->id}/screenshot")->assertOk();
 });

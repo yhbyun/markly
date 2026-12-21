@@ -242,3 +242,12 @@ to its agent output and rejects the argument), then cleaned up by hand:
 - 95 tests, 350 assertions, serial and `--parallel`. The part tags still point at the PHPUnit code; tag `pest`
   marks this commit.
 
+
+## fix: each throttled route keeps its own count
+
+Found while writing the part 4 post. `throttle:60,1`, `throttle:10,1` and `throttle:30,1` all count under one key,
+the user's id (`ThrottleRequests::resolveRequestSignature` doesn't include the route), with each route checking that
+shared count against its own limit. Ten `/api/meta` calls made the screenshot retry answer 429. Go and Rust don't
+share here: Go shares a count only between routes with the same limit, and every Rust throttle has a `bucket`.
+Now named limiters (`RateLimiter::for('meta', ...)`, `throttle:meta`), which key by limiter name.
+`PageMetaApiTest` checks that 30 page reads leave the screenshot limit alone; it fails on the old routes.
