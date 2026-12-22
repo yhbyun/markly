@@ -19,7 +19,7 @@ test('a name that resolves to loopback is stopped before the request is sent', f
 
     $server = new Process([PHP_BINARY, '-S', "127.0.0.1:{$port}", $router]);
     $server->start();
-    usleep(300_000);
+    $server->waitUntil(fn (string $type, string $output) => str_contains($output, 'started'));
     config(['markly.fetch.ports' => [80, 443, $port]]);
 
     try {
@@ -42,7 +42,7 @@ test('a big page is cut at the limit and still read', function () {
 
     $server = new Process([PHP_BINARY, '-S', "127.0.0.1:{$port}", $router]);
     $server->start();
-    usleep(300_000);
+    $server->waitUntil(fn (string $type, string $output) => str_contains($output, 'started'));
 
     // Trust loopback here only, to have a server to talk to.
     config([
