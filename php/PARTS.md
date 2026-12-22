@@ -251,3 +251,9 @@ shared count against its own limit. Ten `/api/meta` calls made the screenshot re
 share here: Go shares a count only between routes with the same limit, and every Rust throttle has a `bucket`.
 Now named limiters (`RateLimiter::for('meta', ...)`, `throttle:meta`), which key by limiter name.
 `PageMetaApiTest` checks that 30 page reads leave the screenshot limit alone; it fails on the old routes.
+
+## fix: network tests wait for the test server
+
+`SafeFetcherNetworkTest` slept 300 ms after starting `php -S` and assumed the server was up. Once, with a Rust
+build running alongside, it wasn't: curl failed to connect before the connect-time check could run, so the test saw
+`FetchFailed` instead of `BlockedUrl`. Both tests now wait for the server's "started" line with `waitUntil`.
