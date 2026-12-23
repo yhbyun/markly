@@ -162,10 +162,17 @@ Docs: Pagination (`cursor_paginate`, `next_cursor`, `items`), Query Builder (`co
   `WhereGroup`).
 - A query is a value: `query.count()` borrows it, then the same query is paginated.
 - A bad `limit` (`1000`, `abc`) falls back to 24 instead of failing: `#[laravel::query]` drops fields that fail
-  their rules. Go and PHP answer 422.
+  their rules. Go 0.4's `r.Query` does the same; PHP answers 422.
 - Factory: `.state(move |b, _| b.created_at(now.clone())).count(5)` gives five rows the same instant; column
   setters after `create()` exist for one row, not for `count(n)`.
 - Browser check: 44 bookmarks as 24 + 20 with "더 보기", the button disappears, "100%" finds one.
+- **Infinite scroll (post-0.4 fix, 2026-12-23):** the shared dashboard now loads the next page when the "더 보기"
+  row comes within 400px of the viewport (`IntersectionObserver`); the button stays for keyboards and after an
+  error, which pauses auto-loading so a failing page isn't retried in a loop. Checked in Chromium on all three
+  ports: 62 bookmarks load as 24 + 24 + 14 by scrolling.
+- `created_at` comes from `timestamps()` and is nullable, but cursor columns can't hold NULL (all three docs). A
+  row with NULL `created_at` silently drops out of the list (tested on all three: total 63, 62 load). The models
+  always set it, so only raw inserts can cause this.
 
 ## part-07: public share links
 
