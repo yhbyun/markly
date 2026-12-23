@@ -127,6 +127,16 @@ Docs: Pagination (`CursorPaginate`, `r.Page`, `NextCursor`), Query Builder (`Whe
 - Ordering: `Latest("created_at").OrderByDesc("id")`. Go's timestamps carry microseconds, so same-second ties are
   rarer than in PHP's second-precision `created_at`, but the id is still the guarantee a cursor needs.
 - Checked in the browser: 44 bookmarks as 24 + 20, the button disappears, "100%" finds one.
+- 0.4: `r.Query` drops an optional parameter that fails its rules and keeps the zero value, so `limit=1000`,
+  `abc` or `0` gives 24 rows (as in Rust); PHP answers 422. Test added.
+
+- **Infinite scroll (post-0.4 fix, 2026-12-23):** the shared dashboard now loads the next page when the "더 보기"
+  row comes within 400px of the viewport (`IntersectionObserver`); the button stays for keyboards and after an
+  error, which pauses auto-loading so a failing page isn't retried in a loop. Checked in Chromium on all three
+  ports: 62 bookmarks load as 24 + 24 + 14 by scrolling.
+- `created_at` comes from `timestamps()` and is nullable, but cursor columns can't hold NULL (all three docs). A
+  row with NULL `created_at` silently drops out of the list (tested on all three: total 63, 62 load). The models
+  always set it, so only raw inserts can cause this.
 
 ## part-07: public share links
 
