@@ -273,3 +273,12 @@ On top of part-10; the part tags stay on 0.3. The breaking changes in the crate'
 (`#[validate]` choice lists in brackets, `load_where`, `laravel::str::Ulid`, `TypesenseEngine`) don't touch Markly:
 only `Cargo.toml` changed, and all tests pass. Behavior change worth a line in part 2: "remember me" cookies now
 carry an expiration date that Laravel checks.
+
+## upgrade: laravel-rust 0.5.0
+
+2026-12-24, on top of the part 6 commit. The breaking changes in `docs/upgrade.md` (dispatch returns `Option<JobId>`,
+`retry_on_lost_connection` removed, `config::app::App` gains `locale`/`fallback_locale`) don't touch Markly:
+`CaptureScreenshot { .. }.dispatch().await?` ignores the value. Only `Cargo.toml`/`Cargo.lock` changed; 69 tests pass,
+no warnings. Behavior changes: guest throttles and login throttling count an IPv6 `/64` as one client
+(`request.ip_network()`); verified with `with_ip` that 20 failed logins from `2001:db8::1` make `2001:db8::2` get 429
+(PHP keys by exact address: 302). Lost connections now retry the query once, writes included (not in transactions).
