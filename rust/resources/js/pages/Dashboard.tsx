@@ -55,6 +55,9 @@ export default function Dashboard() {
     itemsRef.current = items;
     const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
     const [loadingMore, setLoadingMore] = useState(false);
+    /** Set when a page fails to load, so scrolling doesn't retry in a loop; the button still works. */
+    const [autoLoadPaused, setAutoLoadPaused] = useState(false);
+    const sentinel = useRef<HTMLDivElement>(null);
     const [tags, setTags] = useState<TagCount[]>([]);
 
     const [form, setForm] = useState<FormState>(null);
@@ -78,6 +81,7 @@ export default function Dashboard() {
             setItems(res.items);
             setTotal(res.total);
             setNextCursor(res.nextCursor);
+            setAutoLoadPaused(false);
             setStatus('ready');
         } catch {
             if (id === requestId.current) setStatus('error');
@@ -121,11 +125,30 @@ export default function Dashboard() {
             setTotal(res.total);
             setNextCursor(res.nextCursor);
         } catch (err) {
+            setAutoLoadPaused(true);
             toast.show(errorMessage(err, '더 불러오지 못했어요.'), 'error');
         } finally {
             setLoadingMore(false);
         }
     };
+    const loadMoreRef = useRef(loadMore);
+    loadMoreRef.current = loadMore;
+
+    // Infinite scroll: load the next page when the sentinel below the list comes near the viewport.
+    // The observer is rebuilt after each page, and a new observer reports at once, so a page that
+    // doesn't fill the screen loads the next one too.
+    useEffect(() => {
+        const el = sentinel.current;
+        if (!el || nextCursor === null || loadingMore || autoLoadPaused) return;
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries.some((e) => e.isIntersecting)) void loadMoreRef.current();
+            },
+            { rootMargin: '400px 0px' },
+        );
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [nextCursor, loadingMore, autoLoadPaused, status]);
 
     /**
      * Per-bookmark version, bumped whenever we learn newer state for it (edit, retry, replace).
@@ -326,7 +349,7 @@ export default function Dashboard() {
             favoriteSeq.current.set(updated.id, (favoriteSeq.current.get(updated.id) ?? 0) + 1);
             bumpVersion(updated.id);
             // With a filter active the edit may change whether the item still matches,
-            // which would desync offset-based "load more" — refetch from the server instead.
+            // and the loaded pages would no longer match the filter: refetch from the server instead.
             if (q || tag || favoriteOnly) void loadFirstPage();
             else replaceItem(updated);
             toast.show('북마크를 수정했어요.', 'success');
@@ -548,10 +571,13 @@ export default function Dashboard() {
                                 ))}
                             </div>
                             {nextCursor !== null && (
-                                <div className="mt-8 flex justify-center">
+                                <div ref={sentinel} className="mt-8 flex justify-center">
                                     <button
                                         type="button"
-                                        onClick={() => void loadMore()}
+                                        onClick={() => {
+                                            setAutoLoadPaused(false);
+                                            void loadMore();
+                                        }}
                                         disabled={loadingMore}
                                         className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-2.5 text-sm font-medium shadow-sm ring-1 ring-zinc-200 hover:bg-zinc-50 disabled:opacity-60 dark:bg-zinc-900 dark:ring-zinc-800 dark:hover:bg-zinc-800"
                                     >
