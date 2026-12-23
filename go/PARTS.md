@@ -233,3 +233,12 @@ Written for the part 3 post. The part-03 note above says `WithCount` can't be or
 handler sorted in Go. That was wrong: `OrderByCountDesc("bookmarks")` (model-relationships.md, "Counting related
 models" and the leaderboard example) exists in 0.3 and 0.4. `handlers/tags` now orders in SQL like PHP and Rust;
 `TestTagsComeWithCountsMostUsedFirst` checks an order that differs from name order.
+
+## upgrade: go.laravel.com v0.5.0
+
+2026-12-24, on top of the part 6 commit. The breaking changes in `docs/upgrade.md` (mailable `Build(ctx)`,
+notification `Messages(ctx, ...)`, `Input.Mismatches(ctx)`) don't touch Markly: only `go.mod`/`go.sum` changed;
+`go vet` and `go test ./...` pass. Behavior changes: guest throttles and `auth.AttemptThrottled` key by
+`r.IPNetwork()` (IPv4 address or IPv6 `/64`). Verified with `WithIP`: after 20 failed logins from `2001:db8::1`,
+`2001:db8::2` gets 429, `2001:db8:0:1::1` and an IPv4 address get 200. Lost connections now retry the query once,
+writes included (not in transactions).
