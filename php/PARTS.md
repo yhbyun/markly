@@ -120,6 +120,15 @@ raw expressions with bindings).
 - Order is `created_at desc, id desc`; the id breaks same-second ties, which a cursor needs to be exact.
 - `total` is a separate `count()` on the same filters (the dashboard shows "북마크 N개").
 - Checked in the browser: 44 bookmarks load as 24 + 20, the button disappears, "100%" finds one.
+- A bad `limit` (`1000`, `abc`, `0`) is a 422; Rust and Go 0.4 fall back to 24.
+
+- **Infinite scroll (post-0.4 fix, 2026-12-23):** the shared dashboard now loads the next page when the "더 보기"
+  row comes within 400px of the viewport (`IntersectionObserver`); the button stays for keyboards and after an
+  error, which pauses auto-loading so a failing page isn't retried in a loop. Checked in Chromium on all three
+  ports: 62 bookmarks load as 24 + 24 + 14 by scrolling.
+- `created_at` comes from `timestamps()` and is nullable, but cursor columns can't hold NULL (all three docs). A
+  row with NULL `created_at` silently drops out of the list (tested on all three: total 63, 62 load). The models
+  always set it, so only raw inserts can cause this.
 
 ## part-07: public share links
 
