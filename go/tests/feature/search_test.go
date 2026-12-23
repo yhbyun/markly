@@ -88,3 +88,14 @@ func TestSearchMatchesTitleDescriptionAndURLLiterally(t *testing.T) {
 		t.Errorf("_: got %v", got)
 	}
 }
+
+func TestALimitOutOfRangeFallsBackToTheDefault(t *testing.T) {
+	client, user := actingUser(t)
+	client.CreateMany(30, factories.Bookmark.For(user))
+
+	// r.Query drops an optional parameter that fails its rules and keeps the zero value...
+	page := client.GetJSON("/api/bookmarks?limit=1000").AssertOK().JSON[listPage]()
+	if len(page.Items) != 24 || page.NextCursor == nil {
+		t.Fatalf("limit=1000: %d items, next = %v", len(page.Items), page.NextCursor)
+	}
+}
