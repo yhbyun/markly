@@ -279,3 +279,9 @@ build running alongside, it wasn't: curl failed to connect before the connect-ti
   Inertia's shared props from an earlier request in the same test leak into the next one.
 - Production check (`APP_DEBUG=false`): 404 token/short/unknown path, 419 cross-site POST, 429 all render `Error`
   with the exception's message ("The route nope could not be found.", "CSRF token mismatch.", "Too Many Attempts.").
+
+## fix for the part 8 post (2026-12-24)
+
+- The overlap locks get an expiry: 10 minutes for `markly:fail-stuck-screenshots`, 60 for the sweep. With a bare
+  `withoutOverlapping()` a run killed mid-way leaves a lock that blocks the task for 24 hours. Checked with tinker:
+  the lock row for the stuck-screenshot task now expires 600 s after it is taken.

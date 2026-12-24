@@ -253,3 +253,11 @@ writes included (not in transactions).
 - Production check (`APP_DEBUG=false`, Host must match APP_URL): 404s and 429 render `Error` with reason phrases;
   cross-site POST is the built-in 403 page. The 20/min login throttle let 22-25 requests through in a burst
   (the remaining count refills over the minute).
+
+## fix for the part 8 post (2026-12-24)
+
+- Overlap locks expire after 10 minutes (stuck screenshots) and an hour (sweep) via `WithoutOverlappingFor`; the
+  default 24 hours would block the 10-minute task for a day after a crashed run.
+- `SweepThumbnails` takes its cutoff from `time.Now()`, since file times come from the real clock (was
+  `date.Now(ctx)`, which time travel moves).
+- New test: the three cleanups appear in `schedule:list`, as PHP and Rust already check.

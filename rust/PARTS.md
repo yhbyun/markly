@@ -291,3 +291,10 @@ no warnings. Behavior changes: guest throttles and login throttling count an IPv
   keeps the screenshot the row points at.
 - Production check (`APP_DEBUG=false`, Host must match APP_URL): 404 token/`/s/short`/unknown path and 429 render
   `Error` with reason phrases; cross-site POST is the built-in 403 page (CSRF runs before HandleInertiaRequests).
+
+## fix for the part 8 post (2026-12-24)
+
+- Stuck screenshots fail after 15 minutes, as in PHP and Go (was 10); the test travels 16 minutes.
+- Overlap locks expire after 10 minutes (stuck screenshots) and an hour (sweep) via `without_overlapping_for`;
+  the default 24 hours would block the 10-minute task for a day after a crashed run.
+- Command output matches PHP and Go ("Marked N stuck screenshot(s) failed.", "Deleted N unused screenshot(s).").
