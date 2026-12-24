@@ -285,3 +285,5 @@ build running alongside, it wasn't: curl failed to connect before the connect-ti
 - The overlap locks get an expiry: 10 minutes for `markly:fail-stuck-screenshots`, 60 for the sweep. With a bare
   `withoutOverlapping()` a run killed mid-way leaves a lock that blocks the task for 24 hours. Checked with tinker:
   the lock row for the stuck-screenshot task now expires 600 s after it is taken.
+- The sweep's cutoff comes from `time()`, the clock file times use. With `now()`, a test that travels ahead would
+  have seen every file as old, including one a job had just written.

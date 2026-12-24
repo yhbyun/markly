@@ -7,7 +7,8 @@ import (
 	"go.laravel.com/schedule"
 )
 
-// Production runs `laravel schedule:run` every minute from cron; locally, `laravel schedule:work`...
+// Production runs the built binary's `schedule:run` (`./app schedule:run`) every minute from cron; locally,
+// `laravel schedule:work`...
 func Schedule(ctx context.Context, s *schedule.Schedule) {
 	// The overlap lock outlives a crashed run for 24 hours unless given a shorter time...
 	s.Command("markly:fail-stuck-screenshots").EveryTenMinutes().WithoutOverlappingFor(10 * time.Minute)

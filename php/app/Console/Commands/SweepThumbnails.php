@@ -19,7 +19,8 @@ class SweepThumbnails extends Command
 {
     public function handle(): int
     {
-        $cutoff = now()->subHour()->getTimestamp();
+        // File times come from the real clock, which time travel in tests doesn't move.
+        $cutoff = time() - 3600;
 
         $orphans = collect(Storage::files('thumbnails'))
             ->filter(fn (string $path) => Storage::lastModified($path) < $cutoff)
