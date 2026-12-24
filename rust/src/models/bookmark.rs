@@ -1,0 +1,175 @@
+use laravel::auth::{Access, policy};
+use laravel::model::{BelongsTo, BelongsToMany, Faker, IntoCreate, create, factory, model, update};
+use laravel::db;
+use laravel::storage;
+use laravel::time::Timestamp;
+use serde::Serialize;
+
+use crate::jobs::CaptureScreenshot;
+use crate::models::{Tag, User};
+
+#[model]
+pub struct Bookmark {
+    pub id: u64,
+    pub user_id: u64,
+    pub url: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub favicon_url: Option<String>,
+    #[default]
+    pub thumbnail_status: String,
+    pub thumbnail_path: Option<String>,
+    #[default]
+    pub is_favorite: bool,
+    #[default]
+    pub is_public: bool,
+    #[serde(skip)]
+    pub share_token: Option<String>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+
+    #[belongs_to]
+    pub user: BelongsTo<User>,
+    #[belongs_to_many]
+    pub tags: BelongsToMany<Tag>,
+}
+
+/// A bookmark as the frontend reads it (Bookmark in resources/js/api.ts)...
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookmarkResource {
+    pub id: u64,
+    pub url: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub thumbnail_status: String,
+    pub favicon_url: Option<String>,
+    pub tags: Vec<String>,
+    pub is_favorite: bool,
+    pub is_public: bool,
+    pub share_url: Option<String>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+impl Bookmark {
+    /// Needs the tags loaded (`.with(Bookmark::tags)`)...
+    pub fn resource(&self) -> BookmarkResource {
+        BookmarkResource {
+            id: self.id,
+            url: self.url.clone(),
+            title: self.title.clone(),
+            description: self.description.clone(),
+            thumbnail_url: self.thumbnail_path.as_ref().map(|path| format!("/{path}")),
+            thumbnail_status: self.thumbnail_status.clone(),
+            favicon_url: self.favicon_url.clone(),
+            tags: self.tags.iter().map(|tag| tag.name.clone()).collect(),
+            is_favorite: self.is_favorite,
+            is_public: self.is_public,
+            share_url: self.share_token.as_ref().filter(|_| self.is_public).map(|token| format!("/s/{token}")),
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        }
+    }
+}
+
+impl Bookmark {
+    /// Marks the thumbnail pending and queues a screenshot of the current URL. Inside a transaction,
+    /// the job is pushed once the transaction commits...
+    pub async fn queue_screenshot(&mut self) -> laravel::Result<()> {
+        update!(self { thumbnail_status: "pending" }).await?;
+        CaptureScreenshot { bookmark_id: self.id, url: self.url.clone() }.dispatch().await?;
+
+        Ok(())
+    }
+}
+
+/// What a share page shows (PublicBookmark in resources/js/api.ts): no id, favorite flag or share URL...
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicBookmark {
+    pub url: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub thumbnail_status: String,
+    pub favicon_url: Option<String>,
+    pub tags: Vec<String>,
+    pub created_at: Timestamp,
+}
+
+impl Bookmark {
+    pub fn public(&self) -> PublicBookmark {
+        let full = self.resource();
+
+        PublicBookmark {
+            url: full.url,
+            title: full.title,
+            description: full.description,
+            thumbnail_url: full.thumbnail_url,
+            thumbnail_status: full.thumbnail_status,
+            favicon_url: full.favicon_url,
+            tags: full.tags,
+            created_at: full.created_at,
+        }
+    }
+
+    /// Public gets a fresh share token, so a link from an earlier share stays dead. Private clears the
+    /// token, and the screenshot gets a new file name, because the old name was on the share page...
+    pub async fn set_public(&mut self, public: bool) -> laravel::Result<()> {
+        if public == self.is_public && (!public || self.share_token.is_some()) {
+            return Ok(());
+        }
+
+        let token = public.then(|| laravel::str::random(22));
+        let mut thumbnail = self.thumbnail_path.clone();
+        // Copy now, delete the old name after the commit: if the transaction rolls back, the row
+        // still points at a file that exists...
+        if !public && let Some(old) = self.thumbnail_path.clone() {
+            let renamed = format!("thumbnails/{}.jpg", laravel::str::random(22));
+            if storage::copy(&old, &renamed).await.is_ok() {
+                thumbnail = Some(renamed);
+                // A failed delete would fail the request after the commit; the rename already took effect.
+                db::after_commit(async move || {
+                    let _ = storage::delete(&old).await;
+                    Ok(())
+                })
+                .await?;
+            }
+        }
+
+        update!(self { is_public: public, share_token: token, thumbnail_path: thumbnail }).await
+    }
+}
+
+pub struct BookmarkPolicy;
+
+#[policy]
+impl BookmarkPolicy {
+    /// Someone else's bookmark answers 404, like a missing one: a 403 would tell the caller the id exists...
+    pub fn manage(user: &User, bookmark: &Bookmark) -> Access {
+        if user.id == bookmark.user_id {
+            Access::allow()
+        } else {
+            Access::deny_as_not_found()
+        }
+    }
+}
+
+#[factory(Bookmark)]
+pub struct BookmarkFactory;
+
+impl BookmarkFactory {
+    fn definition(fake: &mut Faker) -> impl IntoCreate<Bookmark> {
+        create!(Bookmark {
+            user: User::factory(),
+            url: fake.url(),
+            title: fake.sentence(),
+        })
+    }
+
+    pub fn favorite(self) -> Self {
+        self.state(|bookmark, _| bookmark.is_favorite(true))
+    }
+}
