@@ -282,3 +282,12 @@ carry an expiration date that Laravel checks.
 no warnings. Behavior changes: guest throttles and login throttling count an IPv6 `/64` as one client
 (`request.ip_network()`); verified with `with_ip` that 20 failed logins from `2001:db8::1` make `2001:db8::2` get 429
 (PHP keys by exact address: 302). Lost connections now retry the query once, writes included (not in transactions).
+
+## fix for the part 7 post (2026-12-24)
+
+- `set_public(false)` copies the screenshot (`storage::copy`) and deletes the old name in `db::after_commit`
+  instead of `storage::move_to` inside the transaction. The callback ignores a delete error: a failed after-commit
+  callback makes `db::transaction` return `AfterCommitError` though the data is saved. Test: a rolled back change
+  keeps the screenshot the row points at.
+- Production check (`APP_DEBUG=false`, Host must match APP_URL): 404 token/`/s/short`/unknown path and 429 render
+  `Error` with reason phrases; cross-site POST is the built-in 403 page (CSRF runs before HandleInertiaRequests).
