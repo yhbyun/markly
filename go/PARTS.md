@@ -242,3 +242,14 @@ notification `Messages(ctx, ...)`, `Input.Mismatches(ctx)`) don't touch Markly: 
 `r.IPNetwork()` (IPv4 address or IPv6 `/64`). Verified with `WithIP`: after 20 failed logins from `2001:db8::1`,
 `2001:db8::2` gets 429, `2001:db8:0:1::1` and an IPv4 address get 200. Lost connections now retry the query once,
 writes included (not in transactions).
+
+## fix for the part 7 post (2026-12-24)
+
+- `SetPublic(false)` copies the screenshot (`storage.Copy`) and deletes the old name in `db.AfterCommit` instead
+  of `storage.Move` inside the transaction (a rollback left the row on a missing file). Test added.
+- Removed the `routing.Matches` constraint on `/s/{token}`: a failed constraint is a 404 "before the route's
+  middleware and handler run" (routing.md), so `/s/short` got the plain built-in 404 page, not the Inertia
+  `Error` page. The handler's lookup answers 404 instead, like Rust. `TestUnknownTokensGetTheErrorPage` checks it.
+- Production check (`APP_DEBUG=false`, Host must match APP_URL): 404s and 429 render `Error` with reason phrases;
+  cross-site POST is the built-in 403 page. The 20/min login throttle let 22-25 requests through in a burst
+  (the remaining count refills over the minute).

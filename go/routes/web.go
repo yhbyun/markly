@@ -53,7 +53,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 		})
 	})
 
-	route.Get("/s/{token}", shares.Show).Where("token", routing.Matches(`[A-Za-z0-9]{22}`))
+	// No constraint: a mistyped link should reach the handler and get the Inertia error page.
+	route.Get("/s/{token}", shares.Show)
 	route.Get("/thumbnails/{file}", thumbnails.Show).Where("file", routing.Matches(`[A-Za-z0-9]{22}\.jpg`))
 
 	route.Fallback(func(*web.Request) *web.Response {
