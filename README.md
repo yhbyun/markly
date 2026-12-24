@@ -27,3 +27,5 @@ Each folder is a normal app for its framework. Run the commands inside the folde
 - Rust and Go: copy `.env.example` to `.env`, then `npm install`, `npm run build`, `laravel key:generate`, `laravel migrate` and `laravel serve`. Without the `laravel` CLI, use `cargo run -- <command>` (Rust) or `go run . <command>` (Go).
 
 See each folder's `PARTS.md` for what every part added.
+
+The load test for the part 10 post is in `bench/` (see `bench/README.md`).

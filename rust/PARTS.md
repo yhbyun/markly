@@ -298,3 +298,13 @@ no warnings. Behavior changes: guest throttles and login throttling count an IPv
 - Overlap locks expire after 10 minutes (stuck screenshots) and an hour (sweep) via `without_overlapping_for`;
   the default 24 hours would block the 10-minute task for a day after a crashed run.
 - Command output matches PHP and Go ("Marked N stuck screenshot(s) failed.", "Deleted N unused screenshot(s).").
+
+## notes from the part 10 load test (2026-12-24)
+
+- No `.env` in the image, so `SESSION_DRIVER` falls back to `cookie` (the docs' default); the `.env.example` says
+  `database`. With `database` the share page still served about 4,000 requests a second (cookie: 13,000 to
+  16,000): the SQLite driver sets `synchronous = NORMAL` unless the URL names another value
+  (`laravel-rust-database` 0.5.0, `src/db/driver/sqlite.rs`), so a commit doesn't wait for fsync.
+- During 20 s of constant writes the WAL file grew to 1.5 GB; `podman stats` showed 650 MB, nearly all page cache.
+- `curl http://localhost:PORT` got "Connection reset by peer" from this container (Go and PHP answered); the
+  scripts use 127.0.0.1.

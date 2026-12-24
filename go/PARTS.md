@@ -261,3 +261,12 @@ writes included (not in transactions).
 - `SweepThumbnails` takes its cutoff from `time.Now()`, since file times come from the real clock (was
   `date.Now(ctx)`, which time travel moves).
 - New test: the three cleanups appear in `schedule:list`, as PHP and Rust already check.
+
+## notes from the part 10 load test (2026-12-24)
+
+- No `.env` in the image, so `SESSION_DRIVER` falls back to `cookie` (the docs' default); the `.env.example` says
+  `database`. With `database`, the share page dropped from about 10,000 to 140 requests a second: every guest
+  request writes a session row, and SQLite syncs every commit (`synchronous` stays `FULL`; the framework sets
+  only WAL and `busy_timeout`). `DATABASE_URL=sqlite:storage/database.sqlite?_pragma=synchronous(normal)`: 3,600.
+- During 20 s of constant writes the WAL file grew to 2.5 GB (checkpoints never caught up); `podman stats`
+  counted it as page cache (650 MB), while the process itself used about 15 MB.
