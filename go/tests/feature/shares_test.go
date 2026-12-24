@@ -1,15 +1,19 @@
 package feature_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 	"testing"
 
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/storage"
 
+	"app/actions"
 	"app/database/factories"
 	"app/models"
 	"app/tests"
@@ -99,5 +103,36 @@ func TestNewBookmarksArePrivate(t *testing.T) {
 }
 
 func TestUnknownTokensGetTheErrorPage(t *testing.T) {
-	tests.New(t).Get("/s/" + strings.Repeat("a", 22)).AssertNotFound().AssertInertia("Error")
+	client := tests.New(t)
+	client.Get("/s/" + strings.Repeat("a", 22)).AssertNotFound().AssertInertia("Error")
+	// A mistyped link too: a route constraint would answer 404 before the Inertia middleware runs.
+	client.Get("/s/short").AssertNotFound().AssertInertia("Error")
+}
+
+func TestARolledBackChangeKeepsTheScreenshotTheRowPointsAt(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	ctx := client.Context()
+	_ = storage.Put(ctx, "thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg", []byte(fakeJPEG))
+	bookmark := client.Create(factories.Bookmark, func(b *models.Bookmark) {
+		b.ThumbnailPath = new("thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg")
+	})
+	if err := actions.SetPublic(ctx, &bookmark, true); err != nil {
+		t.Fatal(err)
+	}
+
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		if err := actions.SetPublic(ctx, &bookmark, false); err != nil {
+			return err
+		}
+		return errors.New("a later step failed")
+	})
+
+	if err == nil {
+		t.Fatal("the transaction should fail")
+	}
+	fresh, _ := model.Find[models.Bookmark](ctx, bookmark.ID)
+	if !fresh.IsPublic || fresh.ThumbnailPath == nil || *fresh.ThumbnailPath != "thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg" {
+		t.Fatalf("row = public %v, path %v", fresh.IsPublic, fresh.ThumbnailPath)
+	}
+	client.Disk("local").AssertExists("thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg")
 }
