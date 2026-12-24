@@ -43,7 +43,10 @@ return [
             'busy_timeout' => 5000,
             'journal_mode' => 'wal',
             'synchronous' => env('DB_SYNCHRONOUS'),
-            'transaction_mode' => 'DEFERRED',
+            // IMMEDIATE takes the write lock when a transaction starts, so the busy timeout applies.
+            // A DEFERRED transaction that reads first and then writes (the database cache's increment,
+            // which the rate limiter uses) fails at once with "database is locked" under concurrency.
+            'transaction_mode' => 'IMMEDIATE',
         ],
 
         'mysql' => [
