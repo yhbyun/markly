@@ -297,3 +297,14 @@ build running alongside, it wasn't: curl failed to connect before the connect-ti
   the Rust `.env` does; `synchronous` reads `DB_SYNCHRONOUS` (unset keeps SQLite's `FULL`). Share page: 36 -> 120
   requests a second; with `DB_SYNCHRONOUS=normal`, 370.
 - Not tried: FrankenPHP's worker mode or Octane. `php-server` boots the framework on every request.
+
+## fix: IMMEDIATE transactions on SQLite (2026-12-24)
+
+- 40 wrong-password logins sent at once got a `500` now and then: `database is locked` on the rate limiter's
+  `update "cache"`. The database cache increments inside a transaction; a `DEFERRED` one starts as a reader and
+  fails at once when it tries to write after another connection did, without waiting for the busy timeout.
+  It happened before the WAL change too (1 run in 3), and more often after it (3 in 3).
+- `transaction_mode` is `IMMEDIATE` now, as Go's driver does with `_txlock=immediate`: 5 runs, exactly 20 logins
+  through and 20 `429`, no `500`. Rust and Go never failed this test.
+- Rust and Go let 21 of 40 sequential logins through (all 40 at once: 20). Their limiter is a token bucket
+  (rate-limiting docs), so one attempt comes back every 3 s; PHP keeps the count until the minute is over.
