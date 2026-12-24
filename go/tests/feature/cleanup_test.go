@@ -51,3 +51,13 @@ func TestLongPendingScreenshotsAreMarkedFailed(t *testing.T) {
 	client.AssertDatabaseHas("bookmarks", map[string]any{"id": stuck.ID, "thumbnail_status": "failed"})
 	client.AssertDatabaseHas("bookmarks", map[string]any{"id": running.ID, "thumbnail_status": "pending"})
 }
+
+func TestTheCleanupsAreScheduled(t *testing.T) {
+	client := tests.New(t)
+
+	client.Command("schedule:list").
+		AssertSuccessful().
+		AssertOutputContains("markly:fail-stuck-screenshots").
+		AssertOutputContains("markly:sweep-thumbnails").
+		AssertOutputContains("queue:flush --hours=168")
+}

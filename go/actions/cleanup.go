@@ -23,9 +23,10 @@ func FailStuckScreenshots(ctx context.Context, after time.Duration) (int64, erro
 }
 
 // SweepThumbnails deletes screenshot files no bookmark points to. Files younger than an hour stay:
-// a running job writes its file before it saves the path...
+// a running job writes its file before it saves the path. File times come from the real clock, so the
+// cutoff does too (time travel in tests moves date.Now, not the files)...
 func SweepThumbnails(ctx context.Context) (int, error) {
-	cutoff := date.Now(ctx).Add(-time.Hour)
+	cutoff := time.Now().Add(-time.Hour)
 	var old []string
 	for path, err := range storage.Files(ctx, "thumbnails") {
 		if err != nil {

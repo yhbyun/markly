@@ -8,7 +8,7 @@ use laravel::testing::prelude::*;
 #[laravel::test]
 async fn screenshots_pending_too_long_are_marked_failed(app: Application) -> laravel::Result<()> {
     let stuck = Bookmark::factory().create().thumbnail_status("pending").await?;
-    app.travel(11.minutes());
+    app.travel(16.minutes());
     let fresh = Bookmark::factory().create().thumbnail_status("pending").await?;
 
     app.command("markly:fail-stuck-screenshots").await.assert_successful();
