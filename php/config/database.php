@@ -38,9 +38,11 @@ return [
             'database' => env('DB_DATABASE', database_path('database.sqlite')),
             'prefix' => '',
             'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
-            'busy_timeout' => null,
-            'journal_mode' => null,
-            'synchronous' => null,
+            // The web, queue and scheduler containers share one file. WAL lets readers run during a
+            // write and needs one fsync per commit; the busy timeout waits for a lock instead of failing.
+            'busy_timeout' => 5000,
+            'journal_mode' => 'wal',
+            'synchronous' => env('DB_SYNCHRONOUS'),
             'transaction_mode' => 'DEFERRED',
         ],
 

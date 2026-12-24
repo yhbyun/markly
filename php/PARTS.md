@@ -287,3 +287,13 @@ build running alongside, it wasn't: curl failed to connect before the connect-ti
   the lock row for the stuck-screenshot task now expires 600 s after it is taken.
 - The sweep's cutoff comes from `time()`, the clock file times use. With `now()`, a test that travels ahead would
   have seen every file as old, including one a job had just written.
+
+## fix for the part 10 post (2026-12-24): SQLite in WAL mode
+
+- The first load test gave 36 requests a second on the share page and the API, against 1,600 on `/up`. Every
+  page request writes the session row (`SESSION_DRIVER` defaults to `database`), and SQLite ran in its default
+  rollback journal with a full sync: about 25 ms per request even alone (3 ms with `file` or `array` sessions).
+- `config/database.php`: `journal_mode` `wal` and `busy_timeout` 5000, as the Go framework sets by default and
+  the Rust `.env` does; `synchronous` reads `DB_SYNCHRONOUS` (unset keeps SQLite's `FULL`). Share page: 36 -> 120
+  requests a second; with `DB_SYNCHRONOUS=normal`, 370.
+- Not tried: FrankenPHP's worker mode or Octane. `php-server` boots the framework on every request.
