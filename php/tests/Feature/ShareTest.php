@@ -3,6 +3,7 @@
 use App\Models\Bookmark;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -71,5 +72,29 @@ test('new bookmarks are private', function () {
 });
 
 test('unknown tokens get the error page', function () {
-    $this->get('/s/'.str_repeat('a', 22))->assertNotFound()->assertInertia(fn (Assert $page) => $page->component('Error'));
+    $this->get('/s/'.str_repeat('a', 22))->assertNotFound()->assertInertia(fn (Assert $page) => $page
+        ->component('Error')
+        ->where('error.status', 404));
+});
+
+test('a mistyped link gets the error page with the shared props', function () {
+    // No route matches, so no route middleware ran: the shared props come from `withSharedData()`.
+    $this->get('/s/short')->assertNotFound()->assertInertia(fn (Assert $page) => $page
+        ->component('Error')
+        ->has('googleLogin'));
+});
+
+test('a rolled back change keeps the screenshot the row points at', function () {
+    Storage::put('thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg', "\xFF\xD8\xFF");
+    $bookmark = Bookmark::factory()->for($this->owner)->create(['thumbnail_path' => 'thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg']);
+    $bookmark->setPublic(true);
+
+    expect(fn () => DB::transaction(function () use ($bookmark) {
+        $bookmark->setPublic(false);
+        throw new RuntimeException('a later step failed');
+    }))->toThrow(RuntimeException::class);
+
+    expect($bookmark->fresh())->is_public->toBeTrue()
+        ->thumbnail_path->toBe('thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg');
+    Storage::assertExists('thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg');
 });

@@ -266,3 +266,16 @@ Now named limiters (`RateLimiter::for('meta', ...)`, `throttle:meta`), which key
 `SafeFetcherNetworkTest` slept 300 ms after starting `php -S` and assumed the server was up. Once, with a Rust
 build running alongside, it wasn't: curl failed to connect before the connect-time check could run, so the test saw
 `FetchFailed` instead of `BlockedUrl`. Both tests now wait for the server's "started" line with `waitUntil`.
+
+## fix for the part 7 post (2026-12-24)
+
+- `setPublic(false)` moved the screenshot inside the update transaction; a rollback left the row on the old path
+  (still public) with the file already renamed. Now `Storage::copy` inside, `DB::afterCommit` deletes the old
+  name (runs at once outside a transaction; not on the 13.x database docs page, public method on the connection).
+  Test: a rolled back change keeps the screenshot the row points at.
+- Error page moved from `$exceptions->respond()` + `Inertia::render` to `Inertia::handleExceptionsUsing` (Inertia
+  3.x docs, now at laravel.com/inertia/docs) with `withSharedData()`: an unmatched URL (`/nope`, `/s/short`) had an
+  empty asset version and no shared props, because `HandleInertiaRequests` never ran. Test in its own `test()`:
+  Inertia's shared props from an earlier request in the same test leak into the next one.
+- Production check (`APP_DEBUG=false`): 404 token/short/unknown path, 419 cross-site POST, 429 all render `Error`
+  with the exception's message ("The route nope could not be found.", "CSRF token mismatch.", "Too Many Attempts.").

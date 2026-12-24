@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -60,10 +61,14 @@ class Bookmark extends Model
             'share_token' => $public ? Str::random(22) : null,
         ]);
 
-        if (! $public && $this->thumbnail_path) {
+        // Copy now, delete the old name after the commit: if the transaction rolls back,
+        // the row still points at a file that exists.
+        $old = $this->thumbnail_path;
+        if (! $public && $old) {
             $renamed = 'thumbnails/'.Str::random(22).'.jpg';
-            if (Storage::move($this->thumbnail_path, $renamed)) {
+            if (Storage::copy($old, $renamed)) {
                 $this->thumbnail_path = $renamed;
+                DB::afterCommit(fn () => Storage::delete($old));
             }
         }
 
