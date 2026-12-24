@@ -1,0 +1,51 @@
+use laravel::auth::{Authenticate, RedirectIfAuthenticated};
+use laravel::http::middleware::Throttle;
+use laravel::prelude::*;
+
+use crate::http::handlers::{bookmarks, dashboard, favorites, google, page_meta, registrations, screenshots, sessions, shares, tags, thumbnails};
+
+pub fn routes(route: &mut Router) {
+    route.middleware(RedirectIfAuthenticated).group(|route| {
+        route.get("/login", sessions::create);
+        route.get("/signup", registrations::create);
+        route.get("/auth/google/redirect", google::redirect);
+        route.get("/auth/google/callback", google::callback);
+
+        // Only the credential-checking endpoints are throttled, per IP...
+        route
+            .middleware(Throttle::per_minute(20).bucket("auth"))
+            .group(|route| {
+                route.post("/login", sessions::store);
+                route.post("/signup", registrations::store);
+            });
+    });
+
+    route.middleware(Authenticate).group(|route| {
+        route.get("/", dashboard::show);
+        route.post("/logout", sessions::destroy);
+
+        // JSON API for the dashboard, on the same session and CSRF protection as the pages...
+        route.prefix("/api").group(|route| {
+            route.get("/bookmarks", bookmarks::index);
+            route
+                .post("/bookmarks", bookmarks::store)
+                .middleware(Throttle::per_minute(60).bucket("bookmarks"));
+            route.get("/bookmarks/{bookmark}", bookmarks::show);
+            route.patch("/bookmarks/{bookmark}", bookmarks::update);
+            route.delete("/bookmarks/{bookmark}", bookmarks::destroy);
+            route.post("/bookmarks/{bookmark}/favorite", favorites::store);
+            route
+                .post("/bookmarks/{bookmark}/screenshot", screenshots::store)
+                .middleware(Throttle::per_minute(10).bucket("screenshots"));
+            route.get("/tags", tags::index);
+            route
+                .post("/meta", page_meta::store)
+                .middleware(Throttle::per_minute(30).bucket("meta"));
+        });
+    });
+
+    route.get("/s/{token}", shares::show);
+    route.get("/thumbnails/{file}", thumbnails::show);
+
+    route.fallback(async || laravel::abort(404));
+}
