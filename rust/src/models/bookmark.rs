@@ -1,5 +1,6 @@
 use laravel::auth::{Access, policy};
 use laravel::model::{BelongsTo, BelongsToMany, Faker, IntoCreate, create, factory, model, update};
+use laravel::db;
 use laravel::storage;
 use laravel::time::Timestamp;
 use serde::Serialize;
@@ -123,10 +124,18 @@ impl Bookmark {
 
         let token = public.then(|| laravel::str::random(22));
         let mut thumbnail = self.thumbnail_path.clone();
-        if !public && let Some(old) = &self.thumbnail_path {
+        // Copy now, delete the old name after the commit: if the transaction rolls back, the row
+        // still points at a file that exists...
+        if !public && let Some(old) = self.thumbnail_path.clone() {
             let renamed = format!("thumbnails/{}.jpg", laravel::str::random(22));
-            if storage::move_to(old, &renamed).await.is_ok() {
+            if storage::copy(&old, &renamed).await.is_ok() {
                 thumbnail = Some(renamed);
+                // A failed delete would fail the request after the commit; the rename already took effect.
+                db::after_commit(async move || {
+                    let _ = storage::delete(&old).await;
+                    Ok(())
+                })
+                .await?;
             }
         }
 

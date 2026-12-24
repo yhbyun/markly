@@ -1,4 +1,5 @@
 use app::models::{Bookmark, User};
+use laravel::db;
 use laravel::storage;
 use laravel::testing::prelude::*;
 
@@ -89,4 +90,27 @@ async fn new_bookmarks_are_private(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn unknown_tokens_get_the_error_page(app: Application) {
     app.get("/s/nope").await.assert_not_found().assert_inertia().component("Error").equals("error.status", 404);
+}
+
+#[laravel::test]
+async fn a_rolled_back_change_keeps_the_screenshot_the_row_points_at(_app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("local")?;
+    let old = "thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg";
+    storage::put(old, "jpeg").await?;
+    let mut bookmark = Bookmark::factory().create().thumbnail_path(old).await?;
+    bookmark.set_public(true).await?;
+
+    let result: laravel::Result<()> = db::transaction(async |_| {
+        bookmark.set_public(false).await?;
+        Err(laravel::Error::msg("a later step failed"))
+    })
+    .await;
+
+    assert!(result.is_err());
+    let fresh = Bookmark::find_or_fail(bookmark.id).await?;
+    assert!(fresh.is_public);
+    assert_eq!(fresh.thumbnail_path.as_deref(), Some(old));
+    disk.assert_exists(old).await;
+
+    Ok(())
 }
