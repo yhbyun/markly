@@ -1,0 +1,161 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Bookmarks\StoreBookmarkRequest;
+use App\Http\Requests\Bookmarks\UpdateBookmarkRequest;
+use App\Http\Resources\BookmarkResource;
+use App\Models\Bookmark;
+use App\Models\User;
+use App\Services\PageMetaReader;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
+
+class BookmarkController extends Controller
+{
+    public function index(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:200'],
+            'tag' => ['nullable', 'string', 'max:30'],
+            'favorite' => ['nullable', 'in:1,true'],
+            'cursor' => ['nullable', 'string'],
+            'limit' => ['integer', 'min:1', 'max:100'],
+        ]);
+
+        $query = $request->user()->bookmarks()
+            ->when(trim($filters['q'] ?? ''), fn ($query, string $q) => $query->where(function ($query) use ($q) {
+                // "!" escapes LIKE's wildcards, so "100%" means the text "100%".
+                $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $q).'%';
+                foreach (['title', 'description', 'url'] as $column) {
+                    $query->orWhereRaw("{$column} like ? escape '!'", [$pattern]);
+                }
+            }))
+            ->when($filters['tag'] ?? null, fn ($query, string $tag) => $query
+                ->whereHas('tags', fn ($tags) => $tags->where('name', mb_strtolower(trim($tag)))))
+            ->when($filters['favorite'] ?? null, fn ($query) => $query->where('is_favorite', true));
+
+        // Newest first; the id breaks ties between bookmarks saved in the same second.
+        $page = (clone $query)->with('tags')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->cursorPaginate((int) ($filters['limit'] ?? 24));
+
+        return response()->json([
+            'items' => BookmarkResource::collection($page->items()),
+            'total' => $query->count(),
+            'nextCursor' => $page->nextCursor()?->encode(),
+        ]);
+    }
+
+    public function show(Bookmark $bookmark): BookmarkResource
+    {
+        Gate::authorize('manage', $bookmark);
+
+        return new BookmarkResource($bookmark->load('tags'));
+    }
+
+    public function store(StoreBookmarkRequest $request, PageMetaReader $reader): JsonResponse
+    {
+        $data = $request->validated();
+        $user = $request->user();
+
+        // No title: ask the page. A field the user sent (even as null) wins over the page.
+        if (blank($data['title'] ?? null)) {
+            $meta = rescue(fn () => $reader->read($data['url']), report: false);
+            $data['title'] = $meta?->title;
+            $data += array_filter(['description' => $meta?->description, 'favicon_url' => $meta?->faviconUrl]);
+        }
+
+        $bookmark = DB::transaction(function () use ($user, $data) {
+            $bookmark = $user->bookmarks()->create([
+                ...Arr::except($data, 'tags'),
+                'title' => filled($data['title']) ? $data['title'] : $data['url'],
+            ]);
+            $this->syncTags($user, $bookmark, $data['tags'] ?? []);
+            $bookmark->queueScreenshot();
+
+            return $bookmark;
+        });
+
+        return (new BookmarkResource($bookmark->load('tags')))->response()->setStatusCode(201);
+    }
+
+    public function update(UpdateBookmarkRequest $request, Bookmark $bookmark): BookmarkResource
+    {
+        Gate::authorize('manage', $bookmark);
+        $data = $request->validated();
+
+        DB::transaction(function () use ($request, $bookmark, $data) {
+            $bookmark->update(Arr::except($data, ['tags', 'is_public']));
+
+            if (array_key_exists('is_public', $data)) {
+                $bookmark->setPublic($data['is_public']);
+            }
+
+            if (array_key_exists('tags', $data)) {
+                $this->syncTags($request->user(), $bookmark, $data['tags']);
+            }
+            // A new URL is a new page: the old screenshot is wrong now.
+            if ($bookmark->wasChanged('url')) {
+                $bookmark->queueScreenshot();
+            }
+        });
+
+        return new BookmarkResource($bookmark->load('tags'));
+    }
+
+    public function destroy(Request $request, Bookmark $bookmark): Response
+    {
+        Gate::authorize('manage', $bookmark);
+
+        DB::transaction(function () use ($request, $bookmark) {
+            $bookmark->delete();
+            $this->deleteUnusedTags($request->user());
+        });
+        if ($bookmark->thumbnail_path) {
+            Storage::delete($bookmark->thumbnail_path);
+        }
+
+        return response()->noContent();
+    }
+
+    /** "다시 시도" on a card whose screenshot failed. */
+    public function retryScreenshot(Bookmark $bookmark): BookmarkResource
+    {
+        Gate::authorize('manage', $bookmark);
+
+        $bookmark->queueScreenshot();
+
+        return new BookmarkResource($bookmark->load('tags'));
+    }
+
+    public function toggleFavorite(Bookmark $bookmark): BookmarkResource
+    {
+        Gate::authorize('manage', $bookmark);
+
+        $bookmark->update(['is_favorite' => ! $bookmark->is_favorite]);
+
+        return new BookmarkResource($bookmark->load('tags'));
+    }
+
+    /** @param  list<string>  $names */
+    private function syncTags(User $user, Bookmark $bookmark, array $names): void
+    {
+        $ids = collect($names)->map(fn (string $name) => $user->tags()->firstOrCreate(['name' => $name])->id);
+
+        $bookmark->tags()->sync($ids);
+        $this->deleteUnusedTags($user);
+    }
+
+    private function deleteUnusedTags(User $user): void
+    {
+        $user->tags()->whereDoesntHave('bookmarks')->delete();
+    }
+}

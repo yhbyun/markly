@@ -1,0 +1,58 @@
+<?php
+
+use App\Http\Controllers\Api\BookmarkController;
+use App\Http\Controllers\Api\PageMetaController;
+use App\Http\Controllers\Api\TagController;
+use App\Http\Controllers\Auth\GoogleController;
+use App\Http\Controllers\Auth\RegistrationController;
+use App\Http\Controllers\Auth\SessionController;
+use App\Http\Controllers\ShareController;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
+
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [SessionController::class, 'create'])->name('login');
+    Route::get('/signup', [RegistrationController::class, 'create']);
+    Route::get('/auth/google/redirect', [GoogleController::class, 'redirect']);
+    Route::get('/auth/google/callback', [GoogleController::class, 'callback']);
+
+    // Only the credential-checking endpoints are throttled, per IP.
+    Route::middleware('throttle:20,1')->group(function () {
+        Route::post('/login', [SessionController::class, 'store']);
+        Route::post('/signup', [RegistrationController::class, 'store']);
+    });
+});
+
+Route::middleware('auth')->group(function () {
+    Route::inertia('/', 'Dashboard');
+    Route::post('/logout', [SessionController::class, 'destroy']);
+
+    // JSON API for the dashboard, on the same session and CSRF protection as the pages.
+    Route::prefix('api')->group(function () {
+        Route::get('/bookmarks', [BookmarkController::class, 'index']);
+        Route::post('/bookmarks', [BookmarkController::class, 'store'])->middleware('throttle:bookmarks');
+        Route::get('/bookmarks/{bookmark}', [BookmarkController::class, 'show']);
+        Route::patch('/bookmarks/{bookmark}', [BookmarkController::class, 'update']);
+        Route::delete('/bookmarks/{bookmark}', [BookmarkController::class, 'destroy']);
+        Route::post('/bookmarks/{bookmark}/favorite', [BookmarkController::class, 'toggleFavorite']);
+        Route::post('/bookmarks/{bookmark}/screenshot', [BookmarkController::class, 'retryScreenshot'])
+            ->middleware('throttle:screenshots');
+        Route::get('/tags', [TagController::class, 'index']);
+        Route::post('/meta', [PageMetaController::class, 'store'])->middleware('throttle:meta');
+    });
+});
+
+Route::get('/s/{token}', [ShareController::class, 'show'])->where('token', '[A-Za-z0-9]{22}');
+
+// Screenshots live on the private local disk and are served by name. The name is random and
+// changes with every capture, so a URL can be cached forever.
+Route::get('/thumbnails/{file}', function (string $file) {
+    $path = "thumbnails/{$file}";
+    abort_unless(Storage::exists($path), 404);
+
+    return Storage::response($path, headers: [
+        'Content-Type' => 'image/jpeg',
+        'Cache-Control' => 'public, max-age=31536000, immutable',
+        'X-Content-Type-Options' => 'nosniff',
+    ]);
+})->where('file', '[A-Za-z0-9]{22}\\.jpg');
