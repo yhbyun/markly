@@ -1,0 +1,63 @@
+package routes
+
+import (
+	"net/http"
+
+	"go.laravel.com/auth"
+	"go.laravel.com/config"
+	"go.laravel.com/middleware"
+	"go.laravel.com/routing"
+	"go.laravel.com/web"
+
+	"app/handlers/bookmarks"
+	"app/handlers/favorites"
+	"app/handlers/pagemeta"
+	"app/handlers/registrations"
+	"app/handlers/screenshots"
+	"app/handlers/sessions"
+	"app/handlers/shares"
+	"app/handlers/sociallogin"
+	"app/handlers/tags"
+	"app/handlers/thumbnails"
+)
+
+func Web(route *routing.Router, cfg *config.Config) {
+	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(route *routing.Router) {
+		route.Get("/login", sessions.Create).Name("login")
+		route.Get("/signup", registrations.Create)
+		route.Get("/auth/google/redirect", sociallogin.Redirect)
+		route.Get("/auth/google/callback", sociallogin.Callback)
+
+		// Only the credential-checking endpoints are throttled, per IP...
+		route.Middleware(middleware.ThrottlePerMinute(20)).Group(func(route *routing.Router) {
+			route.Post("/login", sessions.Store)
+			route.Post("/signup", registrations.Store)
+		})
+	})
+
+	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
+		route.Inertia("/", "Dashboard").Name("home")
+		route.Post("/logout", sessions.Destroy)
+
+		// JSON API for the dashboard, on the same session and CSRF protection as the pages...
+		route.Prefix("/api").Group(func(route *routing.Router) {
+			route.Get("/bookmarks", bookmarks.Index)
+			route.Post("/bookmarks", bookmarks.Store).Middleware(middleware.ThrottlePerMinute(60))
+			route.Get("/bookmarks/{bookmark}", bookmarks.Show)
+			route.Patch("/bookmarks/{bookmark}", bookmarks.Update)
+			route.Delete("/bookmarks/{bookmark}", bookmarks.Destroy)
+			route.Post("/bookmarks/{bookmark}/favorite", favorites.Store)
+			route.Post("/bookmarks/{bookmark}/screenshot", screenshots.Store).Middleware(middleware.ThrottlePerMinute(10))
+			route.Get("/tags", tags.Index)
+			route.Post("/meta", pagemeta.Store).Middleware(middleware.ThrottlePerMinute(30))
+		})
+	})
+
+	// No constraint: a mistyped link should reach the handler and get the Inertia error page.
+	route.Get("/s/{token}", shares.Show)
+	route.Get("/thumbnails/{file}", thumbnails.Show).Where("file", routing.Matches(`[A-Za-z0-9]{22}\.jpg`))
+
+	route.Fallback(func(*web.Request) *web.Response {
+		return web.Abort(http.StatusNotFound)
+	})
+}

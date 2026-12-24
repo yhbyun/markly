@@ -1,0 +1,125 @@
+package models
+
+import (
+	"context"
+	"time"
+
+	"go.laravel.com/auth"
+)
+
+type Bookmark struct {
+	ID              int64     `json:"id"`
+	UserID          int64     `json:"user_id"`
+	URL             string    `json:"url" db:"url"`
+	Title           string    `json:"title"`
+	Description     *string   `json:"description"`
+	FaviconURL      *string   `json:"favicon_url" db:"favicon_url"`
+	ThumbnailStatus string    `json:"thumbnail_status" db:",default"`
+	ThumbnailPath   *string   `json:"thumbnail_path"`
+	IsFavorite      bool      `json:"is_favorite" db:",default"`
+	IsPublic        bool      `json:"is_public" db:",default"`
+	ShareToken      *string   `json:"-"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+
+	User *User `json:"user,omitzero" model:"belongs_to"`
+	Tags []Tag `json:"tags,omitzero" model:"belongs_to_many"`
+}
+
+// BookmarkResource is a bookmark as the frontend reads it (Bookmark in resources/js/api.ts)...
+type BookmarkResource struct {
+	ID              int64     `json:"id"`
+	URL             string    `json:"url"`
+	Title           string    `json:"title"`
+	Description     *string   `json:"description"`
+	ThumbnailURL    *string   `json:"thumbnailUrl"`
+	ThumbnailStatus string    `json:"thumbnailStatus"`
+	FaviconURL      *string   `json:"faviconUrl"`
+	Tags            []string  `json:"tags"`
+	IsFavorite      bool      `json:"isFavorite"`
+	IsPublic        bool      `json:"isPublic"`
+	ShareURL        *string   `json:"shareUrl"`
+	CreatedAt       time.Time `json:"createdAt"`
+	UpdatedAt       time.Time `json:"updatedAt"`
+}
+
+// Resource needs the tags loaded...
+func (b Bookmark) Resource() BookmarkResource {
+	tags := make([]string, 0, len(b.Tags))
+	for _, tag := range b.Tags {
+		tags = append(tags, tag.Name)
+	}
+
+	return BookmarkResource{
+		ID:              b.ID,
+		URL:             b.URL,
+		Title:           b.Title,
+		Description:     b.Description,
+		ThumbnailURL:    b.ThumbnailURL(),
+		ThumbnailStatus: b.ThumbnailStatus,
+		FaviconURL:      b.FaviconURL,
+		Tags:            tags,
+		IsFavorite:      b.IsFavorite,
+		IsPublic:        b.IsPublic,
+		ShareURL:        b.ShareURL(),
+		CreatedAt:       b.CreatedAt.UTC(),
+		UpdatedAt:       b.UpdatedAt.UTC(),
+	}
+}
+
+// PublicBookmark is what a share page shows (PublicBookmark in resources/js/api.ts)...
+type PublicBookmark struct {
+	URL             string    `json:"url"`
+	Title           string    `json:"title"`
+	Description     *string   `json:"description"`
+	ThumbnailURL    *string   `json:"thumbnailUrl"`
+	ThumbnailStatus string    `json:"thumbnailStatus"`
+	FaviconURL      *string   `json:"faviconUrl"`
+	Tags            []string  `json:"tags"`
+	CreatedAt       time.Time `json:"createdAt"`
+}
+
+func (b Bookmark) Public() PublicBookmark {
+	full := b.Resource()
+
+	return PublicBookmark{
+		URL:             full.URL,
+		Title:           full.Title,
+		Description:     full.Description,
+		ThumbnailURL:    full.ThumbnailURL,
+		ThumbnailStatus: full.ThumbnailStatus,
+		FaviconURL:      full.FaviconURL,
+		Tags:            full.Tags,
+		CreatedAt:       full.CreatedAt,
+	}
+}
+
+func (b Bookmark) ShareURL() *string {
+	if !b.IsPublic || b.ShareToken == nil {
+		return nil
+	}
+	url := "/s/" + *b.ShareToken
+
+	return &url
+}
+
+// ThumbnailURL is where the browser loads the screenshot from...
+func (b Bookmark) ThumbnailURL() *string {
+	if b.ThumbnailPath == nil {
+		return nil
+	}
+	url := "/" + *b.ThumbnailPath
+
+	return &url
+}
+
+// ManageBookmark answers 404 for someone else's bookmark, like a missing one: a 403 would tell the caller the id exists...
+func ManageBookmark(bookmark *Bookmark) auth.Ability[User] {
+	return func(_ context.Context, user *User) error {
+		if user.ID != bookmark.UserID {
+			return auth.DenyAsNotFound()
+		}
+
+		return nil
+	}
+}
