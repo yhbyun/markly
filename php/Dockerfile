@@ -25,9 +25,11 @@ RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-in
 
 COPY . .
 COPY --from=assets /app/public/build ./public/build
+# public/ belongs to markly because Octane writes public/frankenphp-worker.php when it starts.
 RUN composer dump-autoload --optimize --no-dev \
     && useradd --create-home --uid 1000 markly \
-    && chown -R markly:markly storage bootstrap/cache /data/caddy /config/caddy
+    && chown -R markly:markly storage bootstrap/cache /data/caddy /config/caddy \
+    && chown markly:markly public
 
 # Chromium refuses to drop its sandbox for root (see ScreenshotTaker): run as a normal user.
 USER markly
