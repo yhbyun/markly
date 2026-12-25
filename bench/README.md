@@ -13,4 +13,5 @@ bench/load.sh go 18080                 # /up, the share page, GET /api/bookmarks
 ```
 
 `SYNC=normal bench/run.sh ...` sets SQLite's `synchronous` to `NORMAL` in PHP and Go, which Rust uses
-by default. Remove the containers with `podman rm -f markly-bench-go` (and the volume of the same name).
+by default. `OCTANE=4 bench/run.sh php-octane 18080` starts the PHP image under Laravel Octane
+(FrankenPHP worker mode) with 4 workers; build it with `podman build -t markly-php-octane php/`. Remove the containers with `podman rm -f markly-bench-go` (and the volume of the same name).

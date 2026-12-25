@@ -11,3 +11,4 @@ storage/framework/views/*
 storage/logs/*
 database/*.sqlite
 tests
+frankenphp
