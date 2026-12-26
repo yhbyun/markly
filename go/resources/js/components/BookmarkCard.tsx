@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Camera, Globe, Pencil, RotateCw, Share2, Star, Trash2, Link2 } from 'lucide-react';
+import { Camera, Globe, Pencil, RotateCw, Share2, Sparkles, Star, Trash2, Link2 } from 'lucide-react';
 import type { PublicBookmark } from '../api';
 import { getDomain, safeHttpUrl } from '../lib/url';
 import { Thumbnail } from './Thumbnail';
 
-type CardBookmark = PublicBookmark & Partial<{ isFavorite: boolean; isPublic: boolean }>;
+type CardBookmark = PublicBookmark & Partial<{ isFavorite: boolean; isPublic: boolean; summary: string | null }>;
 
 export interface BookmarkCardActions {
     onToggleFavorite: () => void;
@@ -13,6 +13,8 @@ export interface BookmarkCardActions {
     onDelete: () => void;
     /** Re-queue the page screenshot (shown when the last capture failed). The button is disabled until it settles. */
     onRetryScreenshot?: () => void | Promise<void>;
+    /** Ask for an AI summary of the page. The button spins until the promise settles. */
+    onSummarize?: () => Promise<void>;
 }
 
 interface BookmarkCardProps {
@@ -96,6 +98,15 @@ const actionBtn =
     'rounded-lg p-2 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100';
 
 export function BookmarkCard({ bookmark, actions, onTagClick, activeTag }: BookmarkCardProps) {
+    const [summarizing, setSummarizing] = useState(false);
+    const summarize = () => {
+        if (!actions?.onSummarize || summarizing) return;
+        setSummarizing(true);
+        void actions
+            .onSummarize()
+            .catch(() => {})
+            .finally(() => setSummarizing(false));
+    };
     const href = safeHttpUrl(bookmark.url);
     const domain = getDomain(bookmark.url);
     const title = bookmark.title?.trim() || domain;
@@ -136,6 +147,16 @@ export function BookmarkCard({ bookmark, actions, onTagClick, activeTag }: Bookm
                     <p className="line-clamp-2 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
                         {bookmark.description}
                     </p>
+                )}
+
+                {bookmark.summary && (
+                    <div className="rounded-lg bg-indigo-50/70 px-3 py-2 text-sm leading-relaxed text-zinc-700 dark:bg-indigo-500/10 dark:text-zinc-300">
+                        <span className="mb-0.5 flex items-center gap-1 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                            <Sparkles className="size-3" aria-hidden="true" />
+                            AI 요약
+                        </span>
+                        <p className="line-clamp-4">{bookmark.summary}</p>
+                    </div>
                 )}
 
                 {tags.length > 0 && (
@@ -179,6 +200,18 @@ export function BookmarkCard({ bookmark, actions, onTagClick, activeTag }: Bookm
                         <Star className={`size-4 ${bookmark.isFavorite ? 'fill-current' : ''}`} aria-hidden="true" />
                     </button>
                     <div className="flex items-center">
+                        {actions.onSummarize && (
+                            <button
+                                type="button"
+                                onClick={summarize}
+                                disabled={summarizing}
+                                className={`${actionBtn} disabled:opacity-60`}
+                                aria-label={bookmark.summary ? 'AI 요약 다시 만들기' : 'AI 요약'}
+                                title={bookmark.summary ? 'AI 요약 다시 만들기' : 'AI 요약'}
+                            >
+                                <Sparkles className={`size-4 ${summarizing ? 'animate-pulse' : ''}`} aria-hidden="true" />
+                            </button>
+                        )}
                         <button
                             type="button"
                             onClick={actions.onShare}

@@ -14,6 +14,9 @@ export interface Bookmark {
     isFavorite: boolean;
     isPublic: boolean;
     shareUrl: string | null;
+    /** AI summary of the page; null until the user asks for one, and cleared when the URL changes. */
+    summary: string | null;
+    summarizedAt: string | null;
     createdAt: string;
     updatedAt: string;
 }
@@ -195,6 +198,8 @@ export const api = {
     deleteBookmark: (id: number) => request<void>('DELETE', `/api/bookmarks/${id}`),
     /** Queue a fresh page screenshot; returns the bookmark with thumbnailStatus 'pending'. */
     retryScreenshot: (id: number) => request<Bookmark>('POST', `/api/bookmarks/${id}/screenshot`),
+    /** Read the page again and store a short AI summary; returns the updated bookmark. */
+    summarize: (id: number) => request<Bookmark>('POST', `/api/bookmarks/${id}/summary`),
 
     tags: () => request<TagCount[]>('GET', '/api/tags'),
     meta: (url: string) => request<PageMeta>('POST', '/api/meta', { url }),

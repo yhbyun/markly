@@ -236,8 +236,11 @@ func Update(r *web.Request) *web.Response {
 				return err
 			}
 		}
-		// A new URL is a new page: the old screenshot is wrong now...
+		// A new URL is a new page: the old screenshot and summary are wrong now...
 		if newURL, sent := form.URL.Get(); sent && newURL != oldURL {
+			if err := model.Update(ctx, &bookmark, db.Values{"summary": nil, "summarized_at": nil}); err != nil {
+				return err
+			}
 			return actions.QueueScreenshot(ctx, &bookmark)
 		}
 

@@ -8,19 +8,21 @@ import (
 )
 
 type Bookmark struct {
-	ID              int64     `json:"id"`
-	UserID          int64     `json:"user_id"`
-	URL             string    `json:"url" db:"url"`
-	Title           string    `json:"title"`
-	Description     *string   `json:"description"`
-	FaviconURL      *string   `json:"favicon_url" db:"favicon_url"`
-	ThumbnailStatus string    `json:"thumbnail_status" db:",default"`
-	ThumbnailPath   *string   `json:"thumbnail_path"`
-	IsFavorite      bool      `json:"is_favorite" db:",default"`
-	IsPublic        bool      `json:"is_public" db:",default"`
-	ShareToken      *string   `json:"-"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID              int64      `json:"id"`
+	UserID          int64      `json:"user_id"`
+	URL             string     `json:"url" db:"url"`
+	Title           string     `json:"title"`
+	Description     *string    `json:"description"`
+	FaviconURL      *string    `json:"favicon_url" db:"favicon_url"`
+	ThumbnailStatus string     `json:"thumbnail_status" db:",default"`
+	ThumbnailPath   *string    `json:"thumbnail_path"`
+	IsFavorite      bool       `json:"is_favorite" db:",default"`
+	IsPublic        bool       `json:"is_public" db:",default"`
+	ShareToken      *string    `json:"-"`
+	Summary         *string    `json:"summary"`
+	SummarizedAt    *time.Time `json:"summarized_at"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 
 	User *User `json:"user,omitzero" model:"belongs_to"`
 	Tags []Tag `json:"tags,omitzero" model:"belongs_to_many"`
@@ -28,19 +30,21 @@ type Bookmark struct {
 
 // BookmarkResource is a bookmark as the frontend reads it (Bookmark in resources/js/api.ts)...
 type BookmarkResource struct {
-	ID              int64     `json:"id"`
-	URL             string    `json:"url"`
-	Title           string    `json:"title"`
-	Description     *string   `json:"description"`
-	ThumbnailURL    *string   `json:"thumbnailUrl"`
-	ThumbnailStatus string    `json:"thumbnailStatus"`
-	FaviconURL      *string   `json:"faviconUrl"`
-	Tags            []string  `json:"tags"`
-	IsFavorite      bool      `json:"isFavorite"`
-	IsPublic        bool      `json:"isPublic"`
-	ShareURL        *string   `json:"shareUrl"`
-	CreatedAt       time.Time `json:"createdAt"`
-	UpdatedAt       time.Time `json:"updatedAt"`
+	ID              int64      `json:"id"`
+	URL             string     `json:"url"`
+	Title           string     `json:"title"`
+	Description     *string    `json:"description"`
+	ThumbnailURL    *string    `json:"thumbnailUrl"`
+	ThumbnailStatus string     `json:"thumbnailStatus"`
+	FaviconURL      *string    `json:"faviconUrl"`
+	Tags            []string   `json:"tags"`
+	IsFavorite      bool       `json:"isFavorite"`
+	IsPublic        bool       `json:"isPublic"`
+	ShareURL        *string    `json:"shareUrl"`
+	Summary         *string    `json:"summary"`
+	SummarizedAt    *time.Time `json:"summarizedAt"`
+	CreatedAt       time.Time  `json:"createdAt"`
+	UpdatedAt       time.Time  `json:"updatedAt"`
 }
 
 // Resource needs the tags loaded...
@@ -62,6 +66,8 @@ func (b Bookmark) Resource() BookmarkResource {
 		IsFavorite:      b.IsFavorite,
 		IsPublic:        b.IsPublic,
 		ShareURL:        b.ShareURL(),
+		Summary:         b.Summary,
+		SummarizedAt:    utc(b.SummarizedAt),
 		CreatedAt:       b.CreatedAt.UTC(),
 		UpdatedAt:       b.UpdatedAt.UTC(),
 	}
@@ -122,4 +128,13 @@ func ManageBookmark(bookmark *Bookmark) auth.Ability[User] {
 
 		return nil
 	}
+}
+
+func utc(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+
+	return &u
 }
