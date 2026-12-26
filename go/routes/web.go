@@ -6,6 +6,7 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/middleware"
+	"go.laravel.com/rate"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
@@ -50,7 +51,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Post("/bookmarks/{bookmark}/favorite", favorites.Store)
 			route.Post("/bookmarks/{bookmark}/screenshot", screenshots.Store).Middleware(middleware.ThrottlePerMinute(10))
 			// Each summary is a paid model call.
-			route.Post("/bookmarks/{bookmark}/summary", summaries.Store).Middleware(middleware.ThrottlePerMinute(10))
+			// Its own bucket: the screenshot route has the same limit and would share the counter.
+			route.Post("/bookmarks/{bookmark}/summary", summaries.Store).
+				Middleware(middleware.Throttle{Limit: rate.PerMinute(10), Bucket: "summaries"})
 			route.Get("/tags", tags.Index)
 			route.Post("/meta", pagemeta.Store).Middleware(middleware.ThrottlePerMinute(30))
 		})

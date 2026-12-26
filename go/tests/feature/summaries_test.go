@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/httpclienttest"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
+	"go.laravel.com/queuetest"
 
 	"app/agents"
 	"app/database/factories"
@@ -128,4 +129,18 @@ func TestSummariesAreRateLimitedPerUser(t *testing.T) {
 	}
 
 	client.PostJSON(path, map[string]any{}).AssertTooManyRequests()
+}
+
+func TestSummariesDoNotUseUpTheScreenshotLimit(t *testing.T) {
+	client, bookmark, path := summaryBookmark(t)
+	httpclienttest.New(client).Respond("example.com/*",
+		httpclienttest.Text("<p>Text</p>").WithHeader("Content-Type", "text/html"))
+	aitest.New(client).Respond(aitest.Text("요약"))
+	queuetest.New(client)
+
+	for range 10 {
+		client.PostJSON(path, map[string]any{}).AssertOK()
+	}
+
+	client.PostJSON(fmt.Sprintf("/api/bookmarks/%d/screenshot", bookmark.ID), nil).AssertOK()
 }
