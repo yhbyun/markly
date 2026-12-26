@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{bookmarks, dashboard, favorites, google, page_meta, registrations, screenshots, sessions, shares, tags, thumbnails};
+use crate::http::handlers::{bookmarks, dashboard, favorites, google, page_meta, registrations, screenshots, sessions, shares, summaries, tags, thumbnails};
 
 pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
@@ -37,6 +37,10 @@ pub fn routes(route: &mut Router) {
             route
                 .post("/bookmarks/{bookmark}/screenshot", screenshots::store)
                 .middleware(Throttle::per_minute(10).bucket("screenshots"));
+            // Each summary is a paid model call.
+            route
+                .post("/bookmarks/{bookmark}/summary", summaries::store)
+                .middleware(Throttle::per_minute(10).bucket("summaries"));
             route.get("/tags", tags::index);
             route
                 .post("/meta", page_meta::store)

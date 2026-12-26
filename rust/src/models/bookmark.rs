@@ -25,6 +25,8 @@ pub struct Bookmark {
     pub is_public: bool,
     #[serde(skip)]
     pub share_token: Option<String>,
+    pub summary: Option<String>,
+    pub summarized_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -49,6 +51,8 @@ pub struct BookmarkResource {
     pub is_favorite: bool,
     pub is_public: bool,
     pub share_url: Option<String>,
+    pub summary: Option<String>,
+    pub summarized_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -68,6 +72,8 @@ impl Bookmark {
             is_favorite: self.is_favorite,
             is_public: self.is_public,
             share_url: self.share_token.as_ref().filter(|_| self.is_public).map(|token| format!("/s/{token}")),
+            summary: self.summary.clone(),
+            summarized_at: self.summarized_at,
             created_at: self.created_at,
             updated_at: self.updated_at,
         }

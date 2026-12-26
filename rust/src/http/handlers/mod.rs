@@ -7,5 +7,6 @@ pub mod registrations;
 pub mod screenshots;
 pub mod sessions;
 pub mod shares;
+pub mod summaries;
 pub mod tags;
 pub mod thumbnails;

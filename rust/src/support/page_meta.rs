@@ -33,7 +33,7 @@ pub async fn read(fetcher: &Fetcher, raw: &str) -> Result<PageMeta, FetchError> 
 }
 
 /// Header charset first, then `<meta charset>`, else UTF-8 (EUC-KR pages too)...
-fn decode(bytes: &[u8], content_type: &str) -> String {
+pub(crate) fn decode(bytes: &[u8], content_type: &str) -> String {
     let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).to_ascii_lowercase();
     let label = charset_after(content_type, "charset=").or_else(|| {
         head.match_indices("<meta")
