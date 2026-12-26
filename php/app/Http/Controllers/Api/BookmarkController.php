@@ -102,9 +102,10 @@ class BookmarkController extends Controller
             if (array_key_exists('tags', $data)) {
                 $this->syncTags($request->user(), $bookmark, $data['tags']);
             }
-            // A new URL is a new page: the old screenshot is wrong now.
+            // A new URL is a new page: the old screenshot and summary are wrong now.
             if ($bookmark->wasChanged('url')) {
                 $bookmark->queueScreenshot();
+                $bookmark->forceFill(['summary' => null, 'summarized_at' => null])->save();
             }
         });
 

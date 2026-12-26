@@ -31,6 +31,7 @@ class Bookmark extends Model
         return [
             'is_favorite' => 'boolean',
             'is_public' => 'boolean',
+            'summarized_at' => 'datetime',
         ];
     }
 

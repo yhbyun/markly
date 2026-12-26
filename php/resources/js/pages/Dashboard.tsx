@@ -226,6 +226,15 @@ export default function Dashboard() {
         }
     };
 
+    const summarize = async (id: number) => {
+        try {
+            replaceItem(await api.summarize(id));
+        } catch (err) {
+            toast.show(errorMessage(err, 'AI 요약을 만들지 못했어요.'), 'error');
+            throw err;
+        }
+    };
+
     const replaceItem = (updated: Bookmark) => {
         bumpVersion(updated.id);
         setItems((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
@@ -566,6 +575,7 @@ export default function Dashboard() {
                                             onEdit: () => setForm({ mode: 'edit', bookmark: b }),
                                             onDelete: () => setConfirm({ kind: 'delete', bookmark: b }),
                                             onRetryScreenshot: () => retryScreenshot(b.id).catch(() => {}),
+                                            onSummarize: () => summarize(b.id),
                                         }}
                                     />
                                 ))}

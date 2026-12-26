@@ -24,6 +24,8 @@ class BookmarkResource extends JsonResource
             'isFavorite' => $this->is_favorite,
             'isPublic' => $this->is_public,
             'shareUrl' => $this->shareUrl(),
+            'summary' => $this->summary,
+            'summarizedAt' => $this->summarized_at?->toIso8601ZuluString('millisecond'),
             'createdAt' => $this->created_at->toIso8601ZuluString('millisecond'),
             'updatedAt' => $this->updated_at->toIso8601ZuluString('millisecond'),
         ];

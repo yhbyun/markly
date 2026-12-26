@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\BookmarkController;
+use App\Http\Controllers\Api\BookmarkSummaryController;
 use App\Http\Controllers\Api\PageMetaController;
 use App\Http\Controllers\Api\TagController;
 use App\Http\Controllers\Auth\GoogleController;
@@ -37,6 +38,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/bookmarks/{bookmark}/favorite', [BookmarkController::class, 'toggleFavorite']);
         Route::post('/bookmarks/{bookmark}/screenshot', [BookmarkController::class, 'retryScreenshot'])
             ->middleware('throttle:screenshots');
+        Route::post('/bookmarks/{bookmark}/summary', [BookmarkSummaryController::class, 'store'])
+            ->middleware('throttle:summaries');
         Route::get('/tags', [TagController::class, 'index']);
         Route::post('/meta', [PageMetaController::class, 'store'])->middleware('throttle:meta');
     });

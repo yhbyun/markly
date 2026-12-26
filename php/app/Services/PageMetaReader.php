@@ -69,7 +69,7 @@ class PageMetaReader
     }
 
     /** Header charset first, then <meta charset>, else UTF-8. */
-    private static function toUtf8(string $body, string $contentType): string
+    public static function toUtf8(string $body, string $contentType): string
     {
         $charset = preg_match('/charset=["\']?([\w-]+)/i', $contentType, $m) ? $m[1]
             : (preg_match('/<meta[^>]+charset=["\']?([\w-]+)/i', substr($body, 0, 4096), $m) ? $m[1] : 'UTF-8');
