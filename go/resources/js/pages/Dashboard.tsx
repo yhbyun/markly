@@ -235,6 +235,27 @@ export default function Dashboard() {
         }
     };
 
+    const suggestTags = async (id: number) => {
+        try {
+            return await api.suggestTags(id);
+        } catch (err) {
+            toast.show(errorMessage(err, 'AI 태그 추천을 만들지 못했어요.'), 'error');
+            throw err;
+        }
+    };
+
+    const addTag = async (bookmark: Bookmark, name: string) => {
+        try {
+            const updated = await api.updateBookmark(bookmark.id, { tags: [...bookmark.tags, name] });
+            // Adding a tag never removes one, so the card still matches any active filter.
+            replaceItem(updated);
+            void loadTags();
+        } catch (err) {
+            toast.show(errorMessage(err, '태그를 추가하지 못했어요.'), 'error');
+            throw err;
+        }
+    };
+
     const replaceItem = (updated: Bookmark) => {
         bumpVersion(updated.id);
         setItems((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
@@ -576,6 +597,8 @@ export default function Dashboard() {
                                             onDelete: () => setConfirm({ kind: 'delete', bookmark: b }),
                                             onRetryScreenshot: () => retryScreenshot(b.id).catch(() => {}),
                                             onSummarize: () => summarize(b.id),
+                                            onSuggestTags: () => suggestTags(b.id),
+                                            onAddTag: (name) => addTag(b, name),
                                         }}
                                     />
                                 ))}

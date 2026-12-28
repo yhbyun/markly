@@ -20,6 +20,7 @@ import (
 	"app/handlers/sociallogin"
 	"app/handlers/summaries"
 	"app/handlers/tags"
+	"app/handlers/tagsuggestions"
 	"app/handlers/thumbnails"
 )
 
@@ -54,6 +55,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 			// Its own bucket: the screenshot route has the same limit and would share the counter.
 			route.Post("/bookmarks/{bookmark}/summary", summaries.Store).
 				Middleware(middleware.Throttle{Limit: rate.PerMinute(10), Bucket: "summaries"})
+			route.Post("/bookmarks/{bookmark}/tag-suggestions", tagsuggestions.Store).
+				Middleware(middleware.Throttle{Limit: rate.PerMinute(10), Bucket: "tag-suggestions"})
 			route.Get("/tags", tags.Index)
 			route.Post("/meta", pagemeta.Store).Middleware(middleware.ThrottlePerMinute(30))
 		})

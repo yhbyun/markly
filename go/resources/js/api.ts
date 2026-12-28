@@ -38,6 +38,12 @@ export interface TagCount {
     count: number;
 }
 
+/** A tag the model suggested for a bookmark; `existing` is true when the user already has a tag of that name. */
+export interface TagSuggestion {
+    name: string;
+    existing: boolean;
+}
+
 export interface PageMeta {
     url: string;
     title: string | null;
@@ -200,6 +206,9 @@ export const api = {
     retryScreenshot: (id: number) => request<Bookmark>('POST', `/api/bookmarks/${id}/screenshot`),
     /** Read the page again and store a short AI summary; returns the updated bookmark. */
     summarize: (id: number) => request<Bookmark>('POST', `/api/bookmarks/${id}/summary`),
+    /** Ask the model for up to three tags; nothing is saved until the user picks one. */
+    suggestTags: (id: number) =>
+        request<{ suggestions: TagSuggestion[] }>('POST', `/api/bookmarks/${id}/tag-suggestions`).then((r) => r.suggestions),
 
     tags: () => request<TagCount[]>('GET', '/api/tags'),
     meta: (url: string) => request<PageMeta>('POST', '/api/meta', { url }),
