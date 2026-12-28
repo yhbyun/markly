@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Camera, Globe, Pencil, RotateCw, Share2, Sparkles, Star, Tags, Trash2, Link2, X } from 'lucide-react';
-import type { PublicBookmark, TagSuggestion } from '../api';
+import type { Bookmark, PublicBookmark } from '../api';
 import { getDomain, safeHttpUrl } from '../lib/url';
 import { Thumbnail } from './Thumbnail';
 
-type CardBookmark = PublicBookmark & Partial<{ isFavorite: boolean; isPublic: boolean; summary: string | null }>;
+type CardBookmark = PublicBookmark &
+    Partial<Pick<Bookmark, 'isFavorite' | 'isPublic' | 'summary' | 'aiStatus' | 'suggestedTags'>>;
 
 export interface BookmarkCardActions {
     onToggleFavorite: () => void;
@@ -13,12 +14,12 @@ export interface BookmarkCardActions {
     onDelete: () => void;
     /** Re-queue the page screenshot (shown when the last capture failed). The button is disabled until it settles. */
     onRetryScreenshot?: () => void | Promise<void>;
-    /** Ask for an AI summary of the page. The button spins until the promise settles. */
-    onSummarize?: () => Promise<void>;
-    /** Ask for AI tag suggestions. The card shows them until one is picked or they are dismissed. */
-    onSuggestTags?: () => Promise<TagSuggestion[]>;
+    /** Queue a fresh AI summary and tag suggestions. */
+    onAnalyze?: () => Promise<void>;
     /** Add one suggested tag to the bookmark. */
     onAddTag?: (name: string) => Promise<void>;
+    /** Close the suggestion chips. */
+    onDismissSuggestions?: () => void;
 }
 
 interface BookmarkCardProps {
@@ -27,6 +28,8 @@ interface BookmarkCardProps {
     actions?: BookmarkCardActions;
     onTagClick?: (tag: string) => void;
     activeTag?: string | null;
+    /** The user's tags, to mark a suggestion as one they already use. */
+    knownTags?: ReadonlySet<string>;
 }
 
 function Favicon({ src }: { src: string | null }) {
@@ -101,34 +104,17 @@ function CardThumbnail({
 const actionBtn =
     'rounded-lg p-2 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100';
 
-export function BookmarkCard({ bookmark, actions, onTagClick, activeTag }: BookmarkCardProps) {
-    const [summarizing, setSummarizing] = useState(false);
-    const summarize = () => {
-        if (!actions?.onSummarize || summarizing) return;
-        setSummarizing(true);
-        void actions
-            .onSummarize()
-            .catch(() => {})
-            .finally(() => setSummarizing(false));
-    };
-    const [suggesting, setSuggesting] = useState(false);
-    const [suggestions, setSuggestions] = useState<TagSuggestion[] | null>(null);
-    const suggestTags = () => {
-        if (!actions?.onSuggestTags || suggesting) return;
-        setSuggesting(true);
-        void actions
-            .onSuggestTags()
-            .then(setSuggestions)
-            .catch(() => {})
-            .finally(() => setSuggesting(false));
+export function BookmarkCard({ bookmark, actions, onTagClick, activeTag, knownTags }: BookmarkCardProps) {
+    const analyzing = bookmark.aiStatus === 'pending';
+    const analyze = () => {
+        if (!actions?.onAnalyze || analyzing) return;
+        void actions.onAnalyze().catch(() => {});
     };
     const addTag = (name: string) => {
         if (!actions?.onAddTag) return;
-        void actions
-            .onAddTag(name)
-            .then(() => setSuggestions((prev) => (prev ? prev.filter((s) => s.name !== name) : prev)))
-            .catch(() => {});
+        void actions.onAddTag(name).catch(() => {});
     };
+    const suggestions = actions ? (bookmark.suggestedTags ?? []) : [];
     const href = safeHttpUrl(bookmark.url);
     const domain = getDomain(bookmark.url);
     const title = bookmark.title?.trim() || domain;
@@ -181,30 +167,37 @@ export function BookmarkCard({ bookmark, actions, onTagClick, activeTag }: Bookm
                     </div>
                 )}
 
-                {suggestions && (
+                {analyzing && !bookmark.summary && (
+                    <p className="flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400">
+                        <Sparkles className="size-3 animate-pulse" aria-hidden="true" />
+                        AI가 페이지를 읽는 중이에요
+                    </p>
+                )}
+
+                {suggestions.length > 0 && (
                     <div className="relative z-10 flex flex-wrap items-center gap-1.5 text-xs" aria-label="AI 태그 추천">
                         <span className="flex items-center gap-1 font-medium text-indigo-600 dark:text-indigo-400">
                             <Tags className="size-3" aria-hidden="true" />
-                            {suggestions.length > 0 ? '추천 태그' : '추천할 태그가 없어요'}
+                            추천 태그
                         </span>
-                        {suggestions.map((s) => (
+                        {suggestions.map((name) => (
                             <button
-                                key={s.name}
+                                key={name}
                                 type="button"
-                                onClick={() => addTag(s.name)}
-                                title={s.existing ? '이미 쓰는 태그' : '새 태그'}
+                                onClick={() => addTag(name)}
+                                title={knownTags?.has(name) ? '이미 쓰는 태그' : '새 태그'}
                                 className={`rounded-md px-2 py-0.5 font-medium transition-colors ${
-                                    s.existing
+                                    knownTags?.has(name)
                                         ? 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-300'
                                         : 'border border-dashed border-indigo-300 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-500/40 dark:text-indigo-300'
                                 }`}
                             >
-                                +#{s.name}
+                                +#{name}
                             </button>
                         ))}
                         <button
                             type="button"
-                            onClick={() => setSuggestions(null)}
+                            onClick={actions?.onDismissSuggestions}
                             className="rounded-md p-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
                             aria-label="추천 닫기"
                             title="추천 닫기"
@@ -255,28 +248,16 @@ export function BookmarkCard({ bookmark, actions, onTagClick, activeTag }: Bookm
                         <Star className={`size-4 ${bookmark.isFavorite ? 'fill-current' : ''}`} aria-hidden="true" />
                     </button>
                     <div className="flex items-center">
-                        {actions.onSummarize && (
+                        {actions.onAnalyze && (
                             <button
                                 type="button"
-                                onClick={summarize}
-                                disabled={summarizing}
-                                className={`${actionBtn} disabled:opacity-60`}
-                                aria-label={bookmark.summary ? 'AI 요약 다시 만들기' : 'AI 요약'}
-                                title={bookmark.summary ? 'AI 요약 다시 만들기' : 'AI 요약'}
+                                onClick={analyze}
+                                disabled={analyzing}
+                                className={`${actionBtn} disabled:opacity-60 ${bookmark.aiStatus === 'failed' ? 'text-rose-500 dark:text-rose-400' : ''}`}
+                                aria-label={bookmark.aiStatus === 'failed' ? 'AI 분석 실패: 다시 시도' : 'AI 요약과 태그 추천 다시 만들기'}
+                                title={bookmark.aiStatus === 'failed' ? 'AI 분석 실패: 다시 시도' : 'AI 요약과 태그 추천 다시 만들기'}
                             >
-                                <Sparkles className={`size-4 ${summarizing ? 'animate-pulse' : ''}`} aria-hidden="true" />
-                            </button>
-                        )}
-                        {actions.onSuggestTags && (
-                            <button
-                                type="button"
-                                onClick={suggestTags}
-                                disabled={suggesting}
-                                className={`${actionBtn} disabled:opacity-60`}
-                                aria-label="AI 태그 추천"
-                                title="AI 태그 추천"
-                            >
-                                <Tags className={`size-4 ${suggesting ? 'animate-pulse' : ''}`} aria-hidden="true" />
+                                <Sparkles className={`size-4 ${analyzing ? 'animate-pulse' : ''}`} aria-hidden="true" />
                             </button>
                         )}
                         <button

@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"app/handlers/analyses"
 	"app/handlers/bookmarks"
 	"app/handlers/favorites"
 	"app/handlers/pagemeta"
@@ -18,9 +19,7 @@ import (
 	"app/handlers/sessions"
 	"app/handlers/shares"
 	"app/handlers/sociallogin"
-	"app/handlers/summaries"
 	"app/handlers/tags"
-	"app/handlers/tagsuggestions"
 	"app/handlers/thumbnails"
 )
 
@@ -51,12 +50,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Delete("/bookmarks/{bookmark}", bookmarks.Destroy)
 			route.Post("/bookmarks/{bookmark}/favorite", favorites.Store)
 			route.Post("/bookmarks/{bookmark}/screenshot", screenshots.Store).Middleware(middleware.ThrottlePerMinute(10))
-			// Each summary is a paid model call.
-			// Its own bucket: the screenshot route has the same limit and would share the counter.
-			route.Post("/bookmarks/{bookmark}/summary", summaries.Store).
-				Middleware(middleware.Throttle{Limit: rate.PerMinute(10), Bucket: "summaries"})
-			route.Post("/bookmarks/{bookmark}/tag-suggestions", tagsuggestions.Store).
-				Middleware(middleware.Throttle{Limit: rate.PerMinute(10), Bucket: "tag-suggestions"})
+			// Each analysis is two paid model calls, made by a queue worker.
+			route.Post("/bookmarks/{bookmark}/analysis", analyses.Store).
+				Middleware(middleware.Throttle{Limit: rate.PerMinute(10), Bucket: "analyses"})
+			route.Delete("/bookmarks/{bookmark}/suggested-tags", analyses.DestroySuggestions)
 			route.Get("/tags", tags.Index)
 			route.Post("/meta", pagemeta.Store).Middleware(middleware.ThrottlePerMinute(30))
 		})

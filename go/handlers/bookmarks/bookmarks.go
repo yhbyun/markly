@@ -189,8 +189,11 @@ func Store(r *web.Request) *web.Response {
 		if err := syncTags(ctx, user.ID, &bookmark, tags); err != nil {
 			return err
 		}
+		if err := actions.QueueScreenshot(ctx, &bookmark); err != nil {
+			return err
+		}
 
-		return actions.QueueScreenshot(ctx, &bookmark)
+		return actions.QueueAnalysis(ctx, &bookmark)
 	})
 	if err != nil {
 		return web.Fail(err)
@@ -236,12 +239,15 @@ func Update(r *web.Request) *web.Response {
 				return err
 			}
 		}
-		// A new URL is a new page: the old screenshot and summary are wrong now...
+		// A new URL is a new page: the old screenshot, summary and suggestions are wrong now...
 		if newURL, sent := form.URL.Get(); sent && newURL != oldURL {
-			if err := model.Update(ctx, &bookmark, db.Values{"summary": nil, "summarized_at": nil}); err != nil {
+			if err := model.Update(ctx, &bookmark, db.Values{"summary": nil, "summarized_at": nil, "suggested_tags": nil}); err != nil {
 				return err
 			}
-			return actions.QueueScreenshot(ctx, &bookmark)
+			if err := actions.QueueScreenshot(ctx, &bookmark); err != nil {
+				return err
+			}
+			return actions.QueueAnalysis(ctx, &bookmark)
 		}
 
 		return nil

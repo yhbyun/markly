@@ -2,9 +2,11 @@ package models
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
 )
 
 type Bookmark struct {
@@ -21,8 +23,11 @@ type Bookmark struct {
 	ShareToken      *string    `json:"-"`
 	Summary         *string    `json:"summary"`
 	SummarizedAt    *time.Time `json:"summarized_at"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	AIStatus        string     `json:"ai_status" db:"ai_status,default"`
+	// SuggestedTags is nil until an analysis has run (or after the chips were closed).
+	SuggestedTags *db.JSON[[]string] `json:"suggested_tags"`
+	CreatedAt     time.Time          `json:"created_at"`
+	UpdatedAt     time.Time          `json:"updated_at"`
 
 	User *User `json:"user,omitzero" model:"belongs_to"`
 	Tags []Tag `json:"tags,omitzero" model:"belongs_to_many"`
@@ -43,6 +48,8 @@ type BookmarkResource struct {
 	ShareURL        *string    `json:"shareUrl"`
 	Summary         *string    `json:"summary"`
 	SummarizedAt    *time.Time `json:"summarizedAt"`
+	AIStatus        string     `json:"aiStatus"`
+	SuggestedTags   []string   `json:"suggestedTags"`
 	CreatedAt       time.Time  `json:"createdAt"`
 	UpdatedAt       time.Time  `json:"updatedAt"`
 }
@@ -52,6 +59,15 @@ func (b Bookmark) Resource() BookmarkResource {
 	tags := make([]string, 0, len(b.Tags))
 	for _, tag := range b.Tags {
 		tags = append(tags, tag.Name)
+	}
+	// A suggestion the user has since added as a tag is no longer a suggestion.
+	suggested := []string{}
+	if b.SuggestedTags != nil {
+		for _, name := range b.SuggestedTags.V {
+			if !slices.Contains(tags, name) {
+				suggested = append(suggested, name)
+			}
+		}
 	}
 
 	return BookmarkResource{
@@ -68,6 +84,8 @@ func (b Bookmark) Resource() BookmarkResource {
 		ShareURL:        b.ShareURL(),
 		Summary:         b.Summary,
 		SummarizedAt:    utc(b.SummarizedAt),
+		AIStatus:        b.AIStatus,
+		SuggestedTags:   suggested,
 		CreatedAt:       b.CreatedAt.UTC(),
 		UpdatedAt:       b.UpdatedAt.UTC(),
 	}

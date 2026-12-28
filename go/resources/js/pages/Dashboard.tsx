@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookmarkPlus, Plus, Search, SearchX, Star, X } from 'lucide-react';
 import { api, ApiError, setUnauthorizedHandler, type Bookmark, type TagCount } from '../api';
 import { router, usePage } from '@inertiajs/react';
@@ -158,7 +158,7 @@ export default function Dashboard() {
     const versionOf = (id: number) => thumbVersion.current.get(id) ?? 0;
     const bumpVersion = (id: number) => thumbVersion.current.set(id, versionOf(id) + 1);
 
-    /** Merge only the screenshot fields; other fields may have local edits in flight. */
+    /** Merge only the fields the queue workers fill in; other fields may have local edits in flight. */
     const mergeThumbnails = useCallback((updates: Bookmark[]) => {
         const byId = new Map(updates.map((u) => [u.id, u]));
         setItems((prev) =>
@@ -166,17 +166,25 @@ export default function Dashboard() {
                 const u = byId.get(b.id);
                 // A response for an older URL (edited meanwhile) must not end the pending state.
                 if (!u || u.url !== b.url) return b;
-                return { ...b, thumbnailUrl: u.thumbnailUrl, thumbnailStatus: u.thumbnailStatus };
+                return {
+                    ...b,
+                    thumbnailUrl: u.thumbnailUrl,
+                    thumbnailStatus: u.thumbnailStatus,
+                    summary: u.summary,
+                    summarizedAt: u.summarizedAt,
+                    aiStatus: u.aiStatus,
+                    suggestedTags: u.suggestedTags,
+                };
             }),
         );
     }, []);
 
     const pendingIds = items
-        .filter((b) => b.thumbnailStatus === 'pending')
+        .filter((b) => b.thumbnailStatus === 'pending' || b.aiStatus === 'pending')
         .map((b) => b.id)
         .join(',');
 
-    // While any loaded bookmark's screenshot is pending, re-fetch those bookmarks every few seconds.
+    // While any loaded bookmark's screenshot or AI analysis is pending, re-fetch those bookmarks every few seconds.
     useEffect(() => {
         if (!pendingIds) return;
         const ids = pendingIds.split(',').map(Number);
@@ -226,21 +234,20 @@ export default function Dashboard() {
         }
     };
 
-    const summarize = async (id: number) => {
+    const analyze = async (id: number) => {
         try {
-            replaceItem(await api.summarize(id));
+            replaceItem(await api.analyze(id));
         } catch (err) {
-            toast.show(errorMessage(err, 'AI 요약을 만들지 못했어요.'), 'error');
+            toast.show(errorMessage(err, 'AI 분석을 시작하지 못했어요.'), 'error');
             throw err;
         }
     };
 
-    const suggestTags = async (id: number) => {
+    const dismissSuggestions = async (id: number) => {
         try {
-            return await api.suggestTags(id);
+            replaceItem(await api.dismissSuggestions(id));
         } catch (err) {
-            toast.show(errorMessage(err, 'AI 태그 추천을 만들지 못했어요.'), 'error');
-            throw err;
+            toast.show(errorMessage(err, '추천을 닫지 못했어요.'), 'error');
         }
     };
 
@@ -255,6 +262,8 @@ export default function Dashboard() {
             throw err;
         }
     };
+
+    const knownTags = useMemo(() => new Set(tags.map((t) => t.name)), [tags]);
 
     const replaceItem = (updated: Bookmark) => {
         bumpVersion(updated.id);
@@ -589,6 +598,7 @@ export default function Dashboard() {
                                         key={b.id}
                                         bookmark={b}
                                         activeTag={tag}
+                                        knownTags={knownTags}
                                         onTagClick={selectTag}
                                         actions={{
                                             onToggleFavorite: () => void toggleFavorite(b),
@@ -596,9 +606,9 @@ export default function Dashboard() {
                                             onEdit: () => setForm({ mode: 'edit', bookmark: b }),
                                             onDelete: () => setConfirm({ kind: 'delete', bookmark: b }),
                                             onRetryScreenshot: () => retryScreenshot(b.id).catch(() => {}),
-                                            onSummarize: () => summarize(b.id),
-                                            onSuggestTags: () => suggestTags(b.id),
+                                            onAnalyze: () => analyze(b.id),
                                             onAddTag: (name) => addTag(b, name),
+                                            onDismissSuggestions: () => void dismissSuggestions(b.id),
                                         }}
                                     />
                                 ))}
