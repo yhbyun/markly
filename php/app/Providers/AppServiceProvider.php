@@ -54,5 +54,6 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('meta', fn (Request $request) => Limit::perMinute(30)->by($request->user()->id));
         // Each summary is a paid model call.
         RateLimiter::for('summaries', fn (Request $request) => Limit::perMinute(10)->by($request->user()->id));
+        RateLimiter::for('tag-suggestions', fn (Request $request) => Limit::perMinute(10)->by($request->user()->id));
     }
 }

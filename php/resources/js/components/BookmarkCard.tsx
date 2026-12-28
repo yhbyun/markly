@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Camera, Globe, Pencil, RotateCw, Share2, Sparkles, Star, Trash2, Link2 } from 'lucide-react';
-import type { PublicBookmark } from '../api';
+import { Camera, Globe, Pencil, RotateCw, Share2, Sparkles, Star, Tags, Trash2, Link2, X } from 'lucide-react';
+import type { PublicBookmark, TagSuggestion } from '../api';
 import { getDomain, safeHttpUrl } from '../lib/url';
 import { Thumbnail } from './Thumbnail';
 
@@ -15,6 +15,10 @@ export interface BookmarkCardActions {
     onRetryScreenshot?: () => void | Promise<void>;
     /** Ask for an AI summary of the page. The button spins until the promise settles. */
     onSummarize?: () => Promise<void>;
+    /** Ask for AI tag suggestions. The card shows them until one is picked or they are dismissed. */
+    onSuggestTags?: () => Promise<TagSuggestion[]>;
+    /** Add one suggested tag to the bookmark. */
+    onAddTag?: (name: string) => Promise<void>;
 }
 
 interface BookmarkCardProps {
@@ -107,6 +111,24 @@ export function BookmarkCard({ bookmark, actions, onTagClick, activeTag }: Bookm
             .catch(() => {})
             .finally(() => setSummarizing(false));
     };
+    const [suggesting, setSuggesting] = useState(false);
+    const [suggestions, setSuggestions] = useState<TagSuggestion[] | null>(null);
+    const suggestTags = () => {
+        if (!actions?.onSuggestTags || suggesting) return;
+        setSuggesting(true);
+        void actions
+            .onSuggestTags()
+            .then(setSuggestions)
+            .catch(() => {})
+            .finally(() => setSuggesting(false));
+    };
+    const addTag = (name: string) => {
+        if (!actions?.onAddTag) return;
+        void actions
+            .onAddTag(name)
+            .then(() => setSuggestions((prev) => (prev ? prev.filter((s) => s.name !== name) : prev)))
+            .catch(() => {});
+    };
     const href = safeHttpUrl(bookmark.url);
     const domain = getDomain(bookmark.url);
     const title = bookmark.title?.trim() || domain;
@@ -156,6 +178,39 @@ export function BookmarkCard({ bookmark, actions, onTagClick, activeTag }: Bookm
                             AI 요약
                         </span>
                         <p className="line-clamp-4">{bookmark.summary}</p>
+                    </div>
+                )}
+
+                {suggestions && (
+                    <div className="relative z-10 flex flex-wrap items-center gap-1.5 text-xs" aria-label="AI 태그 추천">
+                        <span className="flex items-center gap-1 font-medium text-indigo-600 dark:text-indigo-400">
+                            <Tags className="size-3" aria-hidden="true" />
+                            {suggestions.length > 0 ? '추천 태그' : '추천할 태그가 없어요'}
+                        </span>
+                        {suggestions.map((s) => (
+                            <button
+                                key={s.name}
+                                type="button"
+                                onClick={() => addTag(s.name)}
+                                title={s.existing ? '이미 쓰는 태그' : '새 태그'}
+                                className={`rounded-md px-2 py-0.5 font-medium transition-colors ${
+                                    s.existing
+                                        ? 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-300'
+                                        : 'border border-dashed border-indigo-300 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-500/40 dark:text-indigo-300'
+                                }`}
+                            >
+                                +#{s.name}
+                            </button>
+                        ))}
+                        <button
+                            type="button"
+                            onClick={() => setSuggestions(null)}
+                            className="rounded-md p-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                            aria-label="추천 닫기"
+                            title="추천 닫기"
+                        >
+                            <X className="size-3.5" aria-hidden="true" />
+                        </button>
                     </div>
                 )}
 
@@ -210,6 +265,18 @@ export function BookmarkCard({ bookmark, actions, onTagClick, activeTag }: Bookm
                                 title={bookmark.summary ? 'AI 요약 다시 만들기' : 'AI 요약'}
                             >
                                 <Sparkles className={`size-4 ${summarizing ? 'animate-pulse' : ''}`} aria-hidden="true" />
+                            </button>
+                        )}
+                        {actions.onSuggestTags && (
+                            <button
+                                type="button"
+                                onClick={suggestTags}
+                                disabled={suggesting}
+                                className={`${actionBtn} disabled:opacity-60`}
+                                aria-label="AI 태그 추천"
+                                title="AI 태그 추천"
+                            >
+                                <Tags className={`size-4 ${suggesting ? 'animate-pulse' : ''}`} aria-hidden="true" />
                             </button>
                         )}
                         <button

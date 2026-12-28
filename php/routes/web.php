@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\BookmarkController;
 use App\Http\Controllers\Api\BookmarkSummaryController;
 use App\Http\Controllers\Api\PageMetaController;
 use App\Http\Controllers\Api\TagController;
+use App\Http\Controllers\Api\TagSuggestionController;
 use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\Auth\RegistrationController;
 use App\Http\Controllers\Auth\SessionController;
@@ -40,6 +41,8 @@ Route::middleware('auth')->group(function () {
             ->middleware('throttle:screenshots');
         Route::post('/bookmarks/{bookmark}/summary', [BookmarkSummaryController::class, 'store'])
             ->middleware('throttle:summaries');
+        Route::post('/bookmarks/{bookmark}/tag-suggestions', [TagSuggestionController::class, 'store'])
+            ->middleware('throttle:tag-suggestions');
         Route::get('/tags', [TagController::class, 'index']);
         Route::post('/meta', [PageMetaController::class, 'store'])->middleware('throttle:meta');
     });
