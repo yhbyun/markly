@@ -52,8 +52,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('bookmarks', fn (Request $request) => Limit::perMinute(60)->by($request->user()->id));
         RateLimiter::for('screenshots', fn (Request $request) => Limit::perMinute(10)->by($request->user()->id));
         RateLimiter::for('meta', fn (Request $request) => Limit::perMinute(30)->by($request->user()->id));
-        // Each summary is a paid model call.
-        RateLimiter::for('summaries', fn (Request $request) => Limit::perMinute(10)->by($request->user()->id));
-        RateLimiter::for('tag-suggestions', fn (Request $request) => Limit::perMinute(10)->by($request->user()->id));
+        // Each analysis is two paid model calls.
+        RateLimiter::for('analyses', fn (Request $request) => Limit::perMinute(10)->by($request->user()->id));
     }
 }

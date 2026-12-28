@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Jobs\AnalyzeBookmark;
 use App\Jobs\CaptureScreenshot;
 use Database\Factories\BookmarkFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -22,6 +23,7 @@ class Bookmark extends Model
     /** The column defaults, so a model fresh from create() has them too. */
     protected $attributes = [
         'thumbnail_status' => 'none',
+        'ai_status' => 'none',
         'is_favorite' => false,
         'is_public' => false,
     ];
@@ -32,6 +34,7 @@ class Bookmark extends Model
             'is_favorite' => 'boolean',
             'is_public' => 'boolean',
             'summarized_at' => 'datetime',
+            'suggested_tags' => 'array',
         ];
     }
 
@@ -44,6 +47,18 @@ class Bookmark extends Model
         $this->forceFill(['thumbnail_status' => 'pending'])->save();
 
         CaptureScreenshot::dispatch($this->id, $this->url)->afterCommit();
+    }
+
+    /**
+     * Marks the AI results pending and queues a summary and tag suggestions for the current
+     * URL, once the surrounding transaction (if any) has committed. The old results stay
+     * visible until the new ones arrive.
+     */
+    public function queueAnalysis(): void
+    {
+        $this->forceFill(['ai_status' => 'pending'])->save();
+
+        AnalyzeBookmark::dispatch($this->id, $this->url)->afterCommit();
     }
 
     /**

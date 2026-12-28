@@ -26,6 +26,9 @@ class BookmarkResource extends JsonResource
             'shareUrl' => $this->shareUrl(),
             'summary' => $this->summary,
             'summarizedAt' => $this->summarized_at?->toIso8601ZuluString('millisecond'),
+            'aiStatus' => $this->ai_status,
+            // A suggestion the user has since added as a tag is no longer a suggestion.
+            'suggestedTags' => array_values(array_diff($this->suggested_tags ?? [], $this->tags->pluck('name')->all())),
             'createdAt' => $this->created_at->toIso8601ZuluString('millisecond'),
             'updatedAt' => $this->updated_at->toIso8601ZuluString('millisecond'),
         ];

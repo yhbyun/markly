@@ -80,6 +80,7 @@ class BookmarkController extends Controller
             ]);
             $this->syncTags($user, $bookmark, $data['tags'] ?? []);
             $bookmark->queueScreenshot();
+            $bookmark->queueAnalysis();
 
             return $bookmark;
         });
@@ -102,10 +103,11 @@ class BookmarkController extends Controller
             if (array_key_exists('tags', $data)) {
                 $this->syncTags($request->user(), $bookmark, $data['tags']);
             }
-            // A new URL is a new page: the old screenshot and summary are wrong now.
+            // A new URL is a new page: the old screenshot, summary and suggestions are wrong now.
             if ($bookmark->wasChanged('url')) {
                 $bookmark->queueScreenshot();
-                $bookmark->forceFill(['summary' => null, 'summarized_at' => null])->save();
+                $bookmark->forceFill(['summary' => null, 'summarized_at' => null, 'suggested_tags' => null])->save();
+                $bookmark->queueAnalysis();
             }
         });
 
@@ -133,6 +135,26 @@ class BookmarkController extends Controller
         Gate::authorize('manage', $bookmark);
 
         $bookmark->queueScreenshot();
+
+        return new BookmarkResource($bookmark->load('tags'));
+    }
+
+    /** "다시 분석" on a card: a fresh summary and fresh tag suggestions, made in the background. */
+    public function analyze(Bookmark $bookmark): JsonResponse
+    {
+        Gate::authorize('manage', $bookmark);
+
+        $bookmark->queueAnalysis();
+
+        return (new BookmarkResource($bookmark->load('tags')))->response()->setStatusCode(202);
+    }
+
+    /** Closes the suggestion chips on a card. */
+    public function dismissSuggestions(Bookmark $bookmark): BookmarkResource
+    {
+        Gate::authorize('manage', $bookmark);
+
+        $bookmark->forceFill(['suggested_tags' => null])->save();
 
         return new BookmarkResource($bookmark->load('tags'));
     }

@@ -1,10 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\BookmarkController;
-use App\Http\Controllers\Api\BookmarkSummaryController;
 use App\Http\Controllers\Api\PageMetaController;
 use App\Http\Controllers\Api\TagController;
-use App\Http\Controllers\Api\TagSuggestionController;
 use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\Auth\RegistrationController;
 use App\Http\Controllers\Auth\SessionController;
@@ -39,10 +37,10 @@ Route::middleware('auth')->group(function () {
         Route::post('/bookmarks/{bookmark}/favorite', [BookmarkController::class, 'toggleFavorite']);
         Route::post('/bookmarks/{bookmark}/screenshot', [BookmarkController::class, 'retryScreenshot'])
             ->middleware('throttle:screenshots');
-        Route::post('/bookmarks/{bookmark}/summary', [BookmarkSummaryController::class, 'store'])
-            ->middleware('throttle:summaries');
-        Route::post('/bookmarks/{bookmark}/tag-suggestions', [TagSuggestionController::class, 'store'])
-            ->middleware('throttle:tag-suggestions');
+        // Each analysis is two paid model calls, made by a queue worker.
+        Route::post('/bookmarks/{bookmark}/analysis', [BookmarkController::class, 'analyze'])
+            ->middleware('throttle:analyses');
+        Route::delete('/bookmarks/{bookmark}/suggested-tags', [BookmarkController::class, 'dismissSuggestions']);
         Route::get('/tags', [TagController::class, 'index']);
         Route::post('/meta', [PageMetaController::class, 'store'])->middleware('throttle:meta');
     });

@@ -1,0 +1,111 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Ai\Agents\BookmarkSummarizer;
+use App\Ai\Agents\TagSuggester;
+use App\Models\Bookmark;
+use App\Services\PageText;
+use App\Support\Fetch\BlockedUrl;
+use App\Support\Fetch\FetchFailed;
+use App\Support\SuggestedTags;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * Reads a bookmark's page once and asks the models for a summary and for tag suggestions.
+ * Carries the URL it was queued for: if the bookmark's URL changed meanwhile, a newer job
+ * owns the results and this one does nothing.
+ */
+class AnalyzeBookmark implements ShouldQueue
+{
+    use Queueable;
+
+    /** A model call can fail for a moment (rate limit, overload): try again later. */
+    public int $tries = 3;
+
+    public int $timeout = 90;
+
+    /** The user's most used tags go into the tag prompt, so the model can reuse them. */
+    public const EXISTING_TAGS_IN_PROMPT = 50;
+
+    public function __construct(public int $bookmarkId, public string $url) {}
+
+    /** @return list<int> seconds to wait before the second and third try */
+    public function backoff(): array
+    {
+        return [10, 30];
+    }
+
+    public function handle(PageText $pages): void
+    {
+        $bookmark = $this->current();
+        if (! $bookmark) {
+            return;
+        }
+
+        // A page that can't be read now won't be readable on the next try either.
+        try {
+            $text = $pages->read($this->url);
+        } catch (BlockedUrl|FetchFailed $e) {
+            Log::warning('Analysis failed: page not read', ['bookmark' => $this->bookmarkId, 'error' => $e->getMessage()]);
+            $this->markFailed();
+
+            return;
+        }
+        if ($text === '') {
+            $this->markFailed();
+
+            return;
+        }
+
+        $existing = $bookmark->user->tags()
+            ->withCount('bookmarks')
+            ->orderByDesc('bookmarks_count')
+            ->orderBy('name')
+            ->limit(self::EXISTING_TAGS_IN_PROMPT)
+            ->pluck('name')
+            ->all();
+        $current = $bookmark->tags()->pluck('name')->all();
+
+        // Model errors are thrown: the queue tries again after the backoff, and failed() runs after the last try.
+        $summary = trim((string) (new BookmarkSummarizer)->prompt(
+            BookmarkSummarizer::promptFor($bookmark->title, $text)
+        ));
+        $reply = (new TagSuggester)->prompt(
+            TagSuggester::promptFor($bookmark->title, $text, $existing, $current)
+        );
+        $suggested = SuggestedTags::clean($reply['tags'] ?? [], $current);
+
+        // Check again inside the transaction: the URL may have changed while the models ran.
+        DB::transaction(function () use ($summary, $suggested) {
+            $this->current(lock: true)?->forceFill([
+                'summary' => $summary,
+                'summarized_at' => now(),
+                'suggested_tags' => $suggested,
+                'ai_status' => 'ready',
+            ])->save();
+        });
+    }
+
+    public function failed(?Throwable $e): void
+    {
+        $this->markFailed();
+    }
+
+    private function current(bool $lock = false): ?Bookmark
+    {
+        return Bookmark::whereKey($this->bookmarkId)
+            ->where('url', $this->url)
+            ->when($lock, fn ($query) => $query->lockForUpdate())
+            ->first();
+    }
+
+    private function markFailed(): void
+    {
+        $this->current()?->forceFill(['ai_status' => 'failed'])->save();
+    }
+}
