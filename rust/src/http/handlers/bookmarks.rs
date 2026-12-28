@@ -180,6 +180,7 @@ pub async fn store(
         .await?;
         sync_tags(&user, &bookmark, &tags).await?;
         bookmark.queue_screenshot().await?;
+        bookmark.queue_analysis().await?;
 
         Ok(bookmark.id)
     })
@@ -209,10 +210,16 @@ pub async fn update(
         if let Some(public) = input.is_public.present() {
             bookmark.set_public(*public).await?;
         }
-        // A new URL is a new page: the old screenshot and summary are wrong now...
+        // A new URL is a new page: the old screenshot, summary and suggestions are wrong now...
         if bookmark.url != old_url {
             bookmark.queue_screenshot().await?;
-            update!(bookmark { summary: None::<String>, summarized_at: None::<Timestamp> }).await?;
+            update!(bookmark {
+                summary: None::<String>,
+                summarized_at: None::<Timestamp>,
+                suggested_tags: None::<Vec<String>>,
+            })
+            .await?;
+            bookmark.queue_analysis().await?;
         }
 
         Ok(())

@@ -4,3 +4,4 @@ pub mod fetch;
 pub mod page_meta;
 pub mod page_text;
 pub mod screenshot;
+pub mod suggested_tags;

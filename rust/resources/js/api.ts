@@ -17,6 +17,10 @@ export interface Bookmark {
     /** AI summary of the page; null until the user asks for one, and cleared when the URL changes. */
     summary: string | null;
     summarizedAt: string | null;
+    /** Background AI analysis (summary and tag suggestions) of the current URL. */
+    aiStatus: 'none' | 'pending' | 'ready' | 'failed';
+    /** Tags the model suggested that the bookmark doesn't have yet. */
+    suggestedTags: string[];
     createdAt: string;
     updatedAt: string;
 }
@@ -38,11 +42,7 @@ export interface TagCount {
     count: number;
 }
 
-/** A tag the model suggested for a bookmark; `existing` is true when the user already has a tag of that name. */
-export interface TagSuggestion {
-    name: string;
-    existing: boolean;
-}
+
 
 export interface PageMeta {
     url: string;
@@ -204,11 +204,10 @@ export const api = {
     deleteBookmark: (id: number) => request<void>('DELETE', `/api/bookmarks/${id}`),
     /** Queue a fresh page screenshot; returns the bookmark with thumbnailStatus 'pending'. */
     retryScreenshot: (id: number) => request<Bookmark>('POST', `/api/bookmarks/${id}/screenshot`),
-    /** Read the page again and store a short AI summary; returns the updated bookmark. */
-    summarize: (id: number) => request<Bookmark>('POST', `/api/bookmarks/${id}/summary`),
-    /** Ask the model for up to three tags; nothing is saved until the user picks one. */
-    suggestTags: (id: number) =>
-        request<{ suggestions: TagSuggestion[] }>('POST', `/api/bookmarks/${id}/tag-suggestions`).then((r) => r.suggestions),
+    /** Queue a fresh summary and tag suggestions; returns the bookmark with aiStatus 'pending'. */
+    analyze: (id: number) => request<Bookmark>('POST', `/api/bookmarks/${id}/analysis`),
+    /** Close the suggestion chips. */
+    dismissSuggestions: (id: number) => request<Bookmark>('DELETE', `/api/bookmarks/${id}/suggested-tags`),
 
     tags: () => request<TagCount[]>('GET', '/api/tags'),
     meta: (url: string) => request<PageMeta>('POST', '/api/meta', { url }),

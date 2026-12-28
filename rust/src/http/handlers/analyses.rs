@@ -1,0 +1,23 @@
+use laravel::model::update;
+use laravel::prelude::*;
+
+use crate::http::handlers::bookmarks;
+use crate::models::{Bookmark, BookmarkPolicy, BookmarkResource, User};
+
+/// "다시 분석" on a card: a fresh summary and fresh tag suggestions, made in the background.
+pub async fn store(user: Authenticated<User>, mut bookmark: Bookmark) -> laravel::Result<(StatusCode, Json<BookmarkResource>)> {
+    user.authorize(BookmarkPolicy::manage, &bookmark).await?;
+
+    bookmark.queue_analysis().await?;
+
+    Ok((StatusCode::ACCEPTED, Json(bookmarks::resource(bookmark.id).await?)))
+}
+
+/// Closes the suggestion chips on a card.
+pub async fn destroy_suggestions(user: Authenticated<User>, mut bookmark: Bookmark) -> laravel::Result<Json<BookmarkResource>> {
+    user.authorize(BookmarkPolicy::manage, &bookmark).await?;
+
+    update!(bookmark { suggested_tags: None::<Vec<String>> }).await?;
+
+    Ok(Json(bookmarks::resource(bookmark.id).await?))
+}

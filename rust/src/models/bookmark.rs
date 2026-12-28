@@ -5,7 +5,7 @@ use laravel::storage;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::jobs::CaptureScreenshot;
+use crate::jobs::{AnalyzeBookmark, CaptureScreenshot};
 use crate::models::{Tag, User};
 
 #[model]
@@ -27,6 +27,10 @@ pub struct Bookmark {
     pub share_token: Option<String>,
     pub summary: Option<String>,
     pub summarized_at: Option<Timestamp>,
+    #[default]
+    pub ai_status: String,
+    /// `None` until an analysis has run (or after the chips were closed).
+    pub suggested_tags: Option<db::Json<Vec<String>>>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -53,6 +57,8 @@ pub struct BookmarkResource {
     pub share_url: Option<String>,
     pub summary: Option<String>,
     pub summarized_at: Option<Timestamp>,
+    pub ai_status: String,
+    pub suggested_tags: Vec<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -60,6 +66,13 @@ pub struct BookmarkResource {
 impl Bookmark {
     /// Needs the tags loaded (`.with(Bookmark::tags)`)...
     pub fn resource(&self) -> BookmarkResource {
+        let tags: Vec<String> = self.tags.iter().map(|tag| tag.name.clone()).collect();
+        // A suggestion the user has since added as a tag is no longer a suggestion.
+        let suggested_tags = self
+            .suggested_tags
+            .as_ref()
+            .map(|json| json.0.iter().filter(|name| !tags.contains(name)).cloned().collect())
+            .unwrap_or_default();
         BookmarkResource {
             id: self.id,
             url: self.url.clone(),
@@ -68,12 +81,14 @@ impl Bookmark {
             thumbnail_url: self.thumbnail_path.as_ref().map(|path| format!("/{path}")),
             thumbnail_status: self.thumbnail_status.clone(),
             favicon_url: self.favicon_url.clone(),
-            tags: self.tags.iter().map(|tag| tag.name.clone()).collect(),
+            tags,
             is_favorite: self.is_favorite,
             is_public: self.is_public,
             share_url: self.share_token.as_ref().filter(|_| self.is_public).map(|token| format!("/s/{token}")),
             summary: self.summary.clone(),
             summarized_at: self.summarized_at,
+            ai_status: self.ai_status.clone(),
+            suggested_tags,
             created_at: self.created_at,
             updated_at: self.updated_at,
         }
@@ -87,6 +102,14 @@ impl Bookmark {
         update!(self { thumbnail_status: "pending" }).await?;
         CaptureScreenshot { bookmark_id: self.id, url: self.url.clone() }.dispatch().await?;
 
+        Ok(())
+    }
+
+    /// Marks the AI results pending and queues a summary and tag suggestions for the current URL.
+    /// The old results stay visible until the new ones arrive.
+    pub async fn queue_analysis(&mut self) -> laravel::Result<()> {
+        update!(self { ai_status: "pending" }).await?;
+        AnalyzeBookmark { bookmark_id: self.id, url: self.url.clone() }.dispatch().await?;
         Ok(())
     }
 }
