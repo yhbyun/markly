@@ -8,5 +8,6 @@ pub mod screenshots;
 pub mod sessions;
 pub mod shares;
 pub mod summaries;
+pub mod tag_suggestions;
 pub mod tags;
 pub mod thumbnails;
