@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/handlers/analyses"
+	"app/handlers/asks"
 	"app/handlers/bookmarks"
 	"app/handlers/favorites"
 	"app/handlers/pagemeta"
@@ -55,6 +56,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Middleware(middleware.Throttle{Limit: rate.PerMinute(10), Bucket: "analyses"})
 			route.Delete("/bookmarks/{bookmark}/suggested-tags", analyses.DestroySuggestions)
 			route.Get("/tags", tags.Index)
+			// One question is up to five model calls.
+			route.Post("/ask", asks.Store).
+				Middleware(middleware.Throttle{Limit: rate.PerMinute(10), Bucket: "asks"})
 			route.Post("/meta", pagemeta.Store).Middleware(middleware.ThrottlePerMinute(30))
 		})
 	})
