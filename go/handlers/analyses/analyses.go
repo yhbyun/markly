@@ -11,6 +11,7 @@ import (
 
 	"app/actions"
 	"app/models"
+	"app/support/aibudget"
 )
 
 // Store is "다시 분석" on a card: a fresh summary and fresh tag suggestions, made in the background.
@@ -19,8 +20,12 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := actions.QueueAnalysis(r, &bookmark); err != nil {
+	queued, err := actions.QueueAnalysis(r, &bookmark)
+	if err != nil {
 		return web.Fail(err)
+	}
+	if !queued {
+		return web.Abortf(http.StatusTooManyRequests, aibudget.Message)
 	}
 
 	return load(r, bookmark.ID).WithStatus(http.StatusAccepted)

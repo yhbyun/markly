@@ -19,6 +19,7 @@ import (
 
 	"app/agents"
 	"app/models"
+	"app/support/aibudget"
 )
 
 type Question struct {
@@ -50,6 +51,13 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	user := models.CurrentUser(r)
+	if over, err := aibudget.Exceeded(r, user.ID); over || err != nil {
+		if err != nil {
+			return web.Fail(err)
+		}
+		return web.Abortf(http.StatusTooManyRequests, aibudget.Message)
+	}
 	var id ai.ConversationID
 	if form.ConversationID != nil {
 		id = ai.ConversationID(*form.ConversationID)
@@ -76,6 +84,9 @@ func Store(r *web.Request) *web.Response {
 		slog.ErrorContext(r, "ask failed", "error", err)
 		return web.Abortf(http.StatusBadGateway, failedMessage)
 	}
+	if err := aibudget.Record(r, user.ID, "ask", res.Usage, res.Model); err != nil {
+		return web.Fail(err)
+	}
 
 	answer := strings.TrimSpace(res.Text)
 	if answer == "" {
@@ -83,7 +94,7 @@ func Store(r *web.Request) *web.Response {
 		slog.WarnContext(r, "ask got an empty answer", "steps", len(res.Steps))
 		return web.Abortf(http.StatusBadGateway, emptyMessage)
 	}
-	sources, err := Sources(r, models.CurrentUser(r).ID, answer)
+	sources, err := Sources(r, user.ID, answer)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -133,6 +144,10 @@ func stream(r *web.Request, ask ai.Pending[string]) *web.Response {
 				case ai.StreamEventFinish:
 					if ev.Response != nil {
 						conversation = ev.Response.ConversationID
+						// The answer is already on the screen; a lost usage row is only logged.
+						if err := aibudget.Record(r, models.CurrentUser(r).ID, "ask", ev.Response.Usage, ev.Response.Model); err != nil {
+							slog.ErrorContext(r, "ask usage not saved", "error", err)
+						}
 					}
 				}
 				if out != nil {

@@ -193,7 +193,8 @@ func Store(r *web.Request) *web.Response {
 			return err
 		}
 
-		return actions.QueueAnalysis(ctx, &bookmark)
+		_, err := actions.QueueAnalysis(ctx, &bookmark)
+		return err
 	})
 	if err != nil {
 		return web.Fail(err)
@@ -241,13 +242,14 @@ func Update(r *web.Request) *web.Response {
 		}
 		// A new URL is a new page: the old screenshot, summary and suggestions are wrong now...
 		if newURL, sent := form.URL.Get(); sent && newURL != oldURL {
-			if err := model.Update(ctx, &bookmark, db.Values{"summary": nil, "summarized_at": nil, "suggested_tags": nil}); err != nil {
+			if err := model.Update(ctx, &bookmark, db.Values{"summary": nil, "summarized_at": nil, "suggested_tags": nil, "ai_status": "none"}); err != nil {
 				return err
 			}
 			if err := actions.QueueScreenshot(ctx, &bookmark); err != nil {
 				return err
 			}
-			return actions.QueueAnalysis(ctx, &bookmark)
+			_, err := actions.QueueAnalysis(ctx, &bookmark)
+			return err
 		}
 
 		return nil

@@ -13,6 +13,7 @@ import (
 	"app/agents"
 	"app/models"
 	"app/services"
+	"app/support/aibudget"
 	"app/support/pagetext"
 	"app/support/suggestedtags"
 )
@@ -37,6 +38,15 @@ func (j AnalyzeBookmark) Handle(ctx context.Context) error {
 	bookmark, ok, err := j.current(ctx)
 	if !ok || err != nil {
 		return err
+	}
+
+	// Checked again here: jobs queued before the user ran out would otherwise all run.
+	if over, err := aibudget.Exceeded(ctx, bookmark.UserID); over || err != nil {
+		if err != nil {
+			return err
+		}
+		slog.InfoContext(ctx, "analysis skipped: AI budget used up", "bookmark", j.BookmarkID)
+		return j.markFailed(ctx)
 	}
 
 	// A page that can't be read now won't be readable on the next try either.
@@ -69,12 +79,20 @@ func (j AnalyzeBookmark) Handle(ctx context.Context) error {
 	}
 
 	// Model errors are returned: the queue tries again after the backoff, and Failed runs after the last try.
+	// Each run is recorded as soon as it returns, so a retry after the second call fails still
+	// counts the first one.
 	summary, err := agents.BookmarkSummarizer.Prompt(agents.SummaryPrompt(bookmark.Title, text)).Run(ctx)
 	if err != nil {
 		return err
 	}
+	if err := aibudget.Record(ctx, bookmark.UserID, "summary", summary.Usage, summary.Model); err != nil {
+		return err
+	}
 	reply, err := agents.TagSuggester.Prompt(agents.TagPrompt(bookmark.Title, text, existing, current)).Run(ctx)
 	if err != nil {
+		return err
+	}
+	if err := aibudget.Record(ctx, bookmark.UserID, "tags", reply.Usage, reply.Model); err != nil {
 		return err
 	}
 	suggested := suggestedtags.Clean(reply.Output.Tags, current)
