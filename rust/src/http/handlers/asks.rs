@@ -10,6 +10,9 @@ use crate::models::{Bookmark, User};
 pub struct Question {
     #[validate(required, max_length(500))]
     question: String,
+    /// Left out for the first question; the id from the last answer to continue that conversation.
+    #[validate(uuid)]
+    conversation_id: Option<String>,
 }
 
 /// A bookmark the answer cites.
@@ -24,13 +27,23 @@ pub struct Source {
 pub struct Answer {
     answer: String,
     sources: Vec<Source>,
+    conversation_id: Option<String>,
 }
 
 /// Answers a question from the signed-in user's own bookmarks. The agent carries the user's id,
-/// and its tools read it from there.
+/// and its tools read it from there. Without a conversation id the question starts a conversation
+/// owned by the user; with one it continues it, and `for_user` checks that the user owns it.
 pub async fn store(Authenticated(user): Authenticated<User>, Valid(form): Valid<Question>) -> laravel::Result<Json<Answer>> {
-    let answer = match (BookmarkAssistant { user_id: user.id }).prompt(form.question).await {
-        Ok(response) => response.output.trim().to_owned(),
+    let result = (BookmarkAssistant { user_id: user.id })
+        .for_user(&user)
+        .conversation(form.conversation_id)
+        .prompt(form.question)
+        .await;
+    let (answer, conversation_id) = match result {
+        Ok(response) => (response.output.trim().to_owned(), response.conversation_id),
+        Err(error) if error.status() == 404 => {
+            laravel::abort!(404, "대화를 찾을 수 없습니다. 새 대화로 다시 물어봐주세요");
+        }
         Err(error) => {
             tracing::error!(%error, "ask failed");
             laravel::abort!(502, "AI가 답하지 못했습니다. 잠시 후 다시 시도해주세요");
@@ -42,7 +55,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, Valid(form): Valid<
     }
 
     let sources = sources(user.id, &answer).await?;
-    Ok(Json(Answer { answer, sources }))
+    Ok(Json(Answer { answer, sources, conversation_id }))
 }
 
 /// The bookmarks the answer cites as `[#id]`, in the order it cites them. Ids are looked up among
