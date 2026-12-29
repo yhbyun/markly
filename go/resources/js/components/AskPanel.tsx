@@ -1,6 +1,6 @@
 import { MessageCircleQuestion, RotateCcw, Send } from 'lucide-react';
 import { type FormEvent, Fragment, useState } from 'react';
-import { type AskAnswer, ApiError, api, statusMessage } from '../api';
+import { type AskAnswer, ApiError, askStream, statusMessage } from '../api';
 import { Spinner } from './Spinner';
 
 interface Turn {
@@ -8,13 +8,22 @@ interface Turn {
     result: AskAnswer;
 }
 
+/** The turn being answered: the text so far, and whether the AI is searching right now. */
+interface Live {
+    question: string;
+    text: string;
+    searching: boolean;
+}
+
 /**
  * "내 북마크에 물어보기": a short conversation. Each answer comes back with a conversation id,
- * and the next question sends it, so the server can show the model the earlier turns.
+ * and the next question sends it, so the server can show the model the earlier turns. The
+ * answer streams in as it is written; once it is done, the cited bookmarks become links.
  */
 export function AskPanel() {
     const [question, setQuestion] = useState('');
     const [asking, setAsking] = useState(false);
+    const [live, setLive] = useState<Live | null>(null);
     const [turns, setTurns] = useState<Turn[]>([]);
     const [conversationId, setConversationId] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -25,8 +34,17 @@ export function AskPanel() {
         if (!q || asking) return;
         setAsking(true);
         setError(null);
+        setLive({ question: q, text: '', searching: false });
         try {
-            const result = await api.ask(q, conversationId);
+            const result = await askStream(q, conversationId, (p) =>
+                setLive((l) =>
+                    l &&
+                    (p.type === 'tool'
+                        ? // A search starts a new step; text written before it is not the answer.
+                          { ...l, text: '', searching: true }
+                        : { ...l, text: l.text + p.text, searching: false }),
+                ),
+            );
             setTurns((ts) => [...ts, { question: q, result }]);
             setConversationId(result.conversation_id);
             setQuestion('');
@@ -36,6 +54,7 @@ export function AskPanel() {
             setError(err instanceof ApiError ? err.message : statusMessage(0));
         } finally {
             setAsking(false);
+            setLive(null);
         }
     };
 
@@ -54,6 +73,22 @@ export function AskPanel() {
                     <Answer result={turn.result} />
                 </div>
             ))}
+
+            {live && (
+                <div className="mb-3 border-b border-zinc-100 px-1 pb-3 dark:border-zinc-800" aria-live="polite">
+                    <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{live.question}</p>
+                    {live.text && !live.searching ? (
+                        <p className="mt-1 text-sm leading-6 whitespace-pre-line text-zinc-700 dark:text-zinc-200">
+                            {live.text}
+                            <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-indigo-400 align-middle" />
+                        </p>
+                    ) : (
+                        <p className="mt-1 text-sm text-zinc-500">
+                            {live.searching ? 'AI가 북마크를 검색하는 중이에요' : 'AI가 생각하는 중이에요'}
+                        </p>
+                    )}
+                </div>
+            )}
 
             <form onSubmit={submit} className="flex items-center gap-2">
                 <MessageCircleQuestion className="ml-1 size-5 shrink-0 text-indigo-500" aria-hidden="true" />
@@ -90,7 +125,6 @@ export function AskPanel() {
                 </button>
             </form>
 
-            {asking && <p className="mt-3 px-1 text-sm text-zinc-500">AI가 북마크를 찾아보는 중이에요</p>}
             {error && !asking && (
                 <p role="alert" className="mt-3 px-1 text-sm text-red-600 dark:text-red-400">
                     {error}

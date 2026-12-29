@@ -42,8 +42,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Inertia("/", "Dashboard").Name("home")
 		route.Post("/logout", sessions.Destroy)
 
-		// JSON API for the dashboard, on the same session and CSRF protection as the pages...
-		route.Prefix("/api").Group(func(route *routing.Router) {
+		// JSON API for the dashboard, on the same session and CSRF protection as the pages. Errors
+		// are JSON even for a request that asks for an event stream...
+		route.Prefix("/api").JSON().Group(func(route *routing.Router) {
 			route.Get("/bookmarks", bookmarks.Index)
 			route.Post("/bookmarks", bookmarks.Store).Middleware(middleware.ThrottlePerMinute(60))
 			route.Get("/bookmarks/{bookmark}", bookmarks.Show)

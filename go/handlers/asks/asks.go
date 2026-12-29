@@ -44,6 +44,7 @@ type Source struct {
 // Store answers a question. The tools read the user from the request context, so they only
 // ever see this user's bookmarks. Without a conversation id the question starts a conversation
 // owned by the user; with one it continues it, and Conversation checks that the user owns it.
+// A request that accepts text/event-stream gets the answer as it is written; see [stream].
 func Store(r *web.Request) *web.Response {
 	form, err := r.Validate[Question]()
 	if err != nil {
@@ -54,23 +55,33 @@ func Store(r *web.Request) *web.Response {
 		id = ai.ConversationID(*form.ConversationID)
 	}
 
-	res, err := agents.BookmarkAssistant.Prompt(form.Question).
+	ask := agents.BookmarkAssistant.Prompt(form.Question).
 		Conversation(id, ai.OwnerFromContext(r)).
-		ConversationTitle(Title(form.Question)).
-		Run(r)
+		ConversationTitle(Title(form.Question))
+	if strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+		// Once the stream starts the status is 200, so the owner is checked before it.
+		if id != "" {
+			if _, err := ai.Conversations().Find(r, id, ai.OwnerFromContext(r)); err != nil {
+				return conversationMissing(err)
+			}
+		}
+		return stream(r, ask)
+	}
+
+	res, err := ask.Run(r)
 	if notFound := (*ai.ConversationNotFoundError)(nil); errors.As(err, &notFound) {
-		return web.Abortf(http.StatusNotFound, "대화를 찾을 수 없습니다. 새 대화로 다시 물어봐주세요")
+		return conversationMissing(err)
 	}
 	if err != nil {
 		slog.ErrorContext(r, "ask failed", "error", err)
-		return web.Abortf(http.StatusBadGateway, "AI가 답하지 못했습니다. 잠시 후 다시 시도해주세요")
+		return web.Abortf(http.StatusBadGateway, failedMessage)
 	}
 
 	answer := strings.TrimSpace(res.Text)
 	if answer == "" {
 		// The model can end on a tool call or an empty turn; there is nothing to show.
 		slog.WarnContext(r, "ask got an empty answer", "steps", len(res.Steps))
-		return web.Abortf(http.StatusBadGateway, "AI가 답을 마무리하지 못했습니다. 질문을 바꿔 다시 시도해주세요")
+		return web.Abortf(http.StatusBadGateway, emptyMessage)
 	}
 	sources, err := Sources(r, models.CurrentUser(r).ID, answer)
 	if err != nil {
@@ -78,6 +89,69 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	return web.JSON(map[string]any{"answer": answer, "sources": sources, "conversation_id": res.ConversationID})
+}
+
+const (
+	failedMessage = "AI가 답하지 못했습니다. 잠시 후 다시 시도해주세요"
+	emptyMessage  = "AI가 답을 마무리하지 못했습니다. 질문을 바꿔 다시 시도해주세요"
+)
+
+func conversationMissing(err error) *web.Response {
+	if notFound := (*ai.ConversationNotFoundError)(nil); errors.As(err, &notFound) {
+		return web.Abortf(http.StatusNotFound, "대화를 찾을 수 없습니다. 새 대화로 다시 물어봐주세요")
+	}
+	return web.Fail(err)
+}
+
+// stream answers with server-sent events: "tool" when the assistant starts a search, "delta"
+// for each piece of text, then "done" with the whole answer, its sources and the conversation
+// id, or "error". Text written before a tool call is thrown away, like the page does on a
+// "tool" event, so the answer is what the model wrote after its last search.
+func stream(r *web.Request, ask ai.Pending[string]) *web.Response {
+	return web.EventStream{
+		WithoutEndEvent: true,
+		Stream: func(send func(web.Event) error) error {
+			var answer strings.Builder
+			var conversation ai.ConversationID
+			for ev, err := range ask.Stream(r).Events() {
+				if err != nil {
+					slog.ErrorContext(r, "ask stream failed", "error", err)
+					return send(web.Event{Name: "error", Data: map[string]string{"message": failedMessage}})
+				}
+				var out error
+				switch ev.Kind {
+				case ai.StreamEventTextDelta:
+					answer.WriteString(ev.Delta)
+					out = send(web.Event{Name: "delta", Data: map[string]string{"text": ev.Delta}})
+				case ai.StreamEventToolCall:
+					answer.Reset()
+					name := ev.ToolName
+					if ev.ToolCall != nil {
+						name = ev.ToolCall.Name
+					}
+					out = send(web.Event{Name: "tool", Data: map[string]string{"name": name}})
+				case ai.StreamEventFinish:
+					if ev.Response != nil {
+						conversation = ev.Response.ConversationID
+					}
+				}
+				if out != nil {
+					return out // the client went away
+				}
+			}
+
+			text := strings.TrimSpace(answer.String())
+			if text == "" {
+				slog.WarnContext(r, "ask stream got an empty answer")
+				return send(web.Event{Name: "error", Data: map[string]string{"message": emptyMessage}})
+			}
+			sources, err := Sources(r, models.CurrentUser(r).ID, text)
+			if err != nil {
+				return err
+			}
+			return send(web.Event{Name: "done", Data: map[string]any{"answer": text, "sources": sources, "conversation_id": conversation}})
+		},
+	}.Response()
 }
 
 // Title is the question cut to 80 bytes for a new conversation's title. The framework's own
