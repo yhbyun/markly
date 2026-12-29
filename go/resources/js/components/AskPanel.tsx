@@ -1,13 +1,22 @@
-import { MessageCircleQuestion, Send } from 'lucide-react';
+import { MessageCircleQuestion, RotateCcw, Send } from 'lucide-react';
 import { type FormEvent, Fragment, useState } from 'react';
 import { type AskAnswer, ApiError, api, statusMessage } from '../api';
 import { Spinner } from './Spinner';
 
-/** "내 북마크에 물어보기": one question, one answer with the cited bookmarks linked. */
+interface Turn {
+    question: string;
+    result: AskAnswer;
+}
+
+/**
+ * "내 북마크에 물어보기": a short conversation. Each answer comes back with a conversation id,
+ * and the next question sends it, so the server can show the model the earlier turns.
+ */
 export function AskPanel() {
     const [question, setQuestion] = useState('');
     const [asking, setAsking] = useState(false);
-    const [result, setResult] = useState<AskAnswer | null>(null);
+    const [turns, setTurns] = useState<Turn[]>([]);
+    const [conversationId, setConversationId] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
 
     const submit = async (e: FormEvent) => {
@@ -17,17 +26,35 @@ export function AskPanel() {
         setAsking(true);
         setError(null);
         try {
-            setResult(await api.ask(q));
+            const result = await api.ask(q, conversationId);
+            setTurns((ts) => [...ts, { question: q, result }]);
+            setConversationId(result.conversation_id);
+            setQuestion('');
         } catch (err) {
-            setResult(null);
+            // A conversation that is gone (404) cannot be continued; the next question starts a new one.
+            if (err instanceof ApiError && err.status === 404) setConversationId(null);
             setError(err instanceof ApiError ? err.message : statusMessage(0));
         } finally {
             setAsking(false);
         }
     };
 
+    const startOver = () => {
+        setTurns([]);
+        setConversationId(null);
+        setError(null);
+        setQuestion('');
+    };
+
     return (
         <section className="mt-4 rounded-2xl border border-zinc-200 bg-white p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+            {turns.map((turn, i) => (
+                <div key={i} className="mb-3 border-b border-zinc-100 px-1 pb-3 dark:border-zinc-800">
+                    <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{turn.question}</p>
+                    <Answer result={turn.result} />
+                </div>
+            ))}
+
             <form onSubmit={submit} className="flex items-center gap-2">
                 <MessageCircleQuestion className="ml-1 size-5 shrink-0 text-indigo-500" aria-hidden="true" />
                 <input
@@ -35,10 +62,24 @@ export function AskPanel() {
                     value={question}
                     onChange={(e) => setQuestion(e.target.value)}
                     maxLength={500}
-                    placeholder="내 북마크에 물어보기 (예: 큐 재시도 설정을 다룬 글이 있었나?)"
+                    placeholder={
+                        turns.length > 0
+                            ? '이어서 물어보기 (예: 두 번째 글은 무슨 내용이야?)'
+                            : '내 북마크에 물어보기 (예: 큐 재시도 설정을 다룬 글이 있었나?)'
+                    }
                     aria-label="내 북마크에 질문"
                     className="min-w-0 flex-1 bg-transparent py-1.5 text-sm outline-none placeholder:text-zinc-400"
                 />
+                {turns.length > 0 && (
+                    <button
+                        type="button"
+                        onClick={startOver}
+                        disabled={asking}
+                        className="inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-sm text-zinc-500 hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-800"
+                    >
+                        <RotateCcw className="size-4" aria-hidden="true" />새 대화
+                    </button>
+                )}
                 <button
                     type="submit"
                     disabled={asking || !question.trim()}
@@ -55,7 +96,6 @@ export function AskPanel() {
                     {error}
                 </p>
             )}
-            {result && !asking && <Answer result={result} />}
         </section>
     );
 }
@@ -66,7 +106,7 @@ function Answer({ result }: { result: AskAnswer }) {
     const parts = result.answer.split(/(\[#\d+\])/);
 
     return (
-        <div className="mt-3 border-t border-zinc-100 px-1 pt-3 dark:border-zinc-800">
+        <div className="mt-1">
             <p className="text-sm leading-6 whitespace-pre-line text-zinc-700 dark:text-zinc-200">
                 {parts.map((part, i) => {
                     const id = /^\[#(\d+)\]$/.exec(part)?.[1];

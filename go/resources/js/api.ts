@@ -54,6 +54,7 @@ export interface AskSource {
 export interface AskAnswer {
     answer: string;
     sources: AskSource[];
+    conversation_id: string;
 }
 
 export interface PageMeta {
@@ -222,7 +223,8 @@ export const api = {
     dismissSuggestions: (id: number) => request<Bookmark>('DELETE', `/api/bookmarks/${id}/suggested-tags`),
 
     /** Ask the AI a question about your bookmarks. */
-    ask: (question: string) => request<AskAnswer>('POST', '/api/ask', { question }),
+    ask: (question: string, conversationId: string | null = null) =>
+        request<AskAnswer>('POST', '/api/ask', { question, conversation_id: conversationId }),
 
     tags: () => request<TagCount[]>('GET', '/api/tags'),
     meta: (url: string) => request<PageMeta>('POST', '/api/meta', { url }),

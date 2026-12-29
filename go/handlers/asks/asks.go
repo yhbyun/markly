@@ -2,13 +2,16 @@
 package asks
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
+	"go.laravel.com/ai"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -20,11 +23,14 @@ import (
 
 type Question struct {
 	Question string `json:"question"`
+	// Empty for the first question; the id from the last answer to continue that conversation.
+	ConversationID *string `json:"conversation_id"`
 }
 
 func (f *Question) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Question, rule.Required, rule.Max(500)),
+		rule.Field(&f.ConversationID, rule.UUID),
 	)
 }
 
@@ -36,14 +42,25 @@ type Source struct {
 }
 
 // Store answers a question. The tools read the user from the request context, so they only
-// ever see this user's bookmarks.
+// ever see this user's bookmarks. Without a conversation id the question starts a conversation
+// owned by the user; with one it continues it, and Conversation checks that the user owns it.
 func Store(r *web.Request) *web.Response {
 	form, err := r.Validate[Question]()
 	if err != nil {
 		return web.Fail(err)
 	}
+	var id ai.ConversationID
+	if form.ConversationID != nil {
+		id = ai.ConversationID(*form.ConversationID)
+	}
 
-	res, err := agents.BookmarkAssistant.Prompt(form.Question).Run(r)
+	res, err := agents.BookmarkAssistant.Prompt(form.Question).
+		Conversation(id, ai.OwnerFromContext(r)).
+		ConversationTitle(Title(form.Question)).
+		Run(r)
+	if notFound := (*ai.ConversationNotFoundError)(nil); errors.As(err, &notFound) {
+		return web.Abortf(http.StatusNotFound, "대화를 찾을 수 없습니다. 새 대화로 다시 물어봐주세요")
+	}
 	if err != nil {
 		slog.ErrorContext(r, "ask failed", "error", err)
 		return web.Abortf(http.StatusBadGateway, "AI가 답하지 못했습니다. 잠시 후 다시 시도해주세요")
@@ -60,7 +77,25 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.JSON(map[string]any{"answer": answer, "sources": sources})
+	return web.JSON(map[string]any{"answer": answer, "sources": sources, "conversation_id": res.ConversationID})
+}
+
+// Title is the question cut to 80 bytes for a new conversation's title. The framework's own
+// default cuts at byte 80 too, but can split a Korean character in half; this backs up to the
+// last whole character.
+func Title(question string) string {
+	s := strings.TrimSpace(question)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = strings.TrimSpace(s[:i])
+	}
+	if len(s) <= 80 {
+		return s
+	}
+	cut := 80
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return strings.TrimSpace(s[:cut])
 }
 
 var citation = regexp.MustCompile(`\[#(\d+)\]`)
