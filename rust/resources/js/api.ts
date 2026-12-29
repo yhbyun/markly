@@ -142,6 +142,77 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
     unauthorizedHandler = handler;
 }
 
+/** What {@link askStream} reports while the answer is being written. */
+export type AskProgress = { type: 'tool'; name: string } | { type: 'delta'; text: string };
+
+/**
+ * Asks with `Accept: text/event-stream` and reads the server-sent events as they arrive:
+ * "tool" and "delta" go to onProgress, "done" resolves with the whole answer, and "error"
+ * rejects. Input and auth problems still come back as a plain JSON error before the stream.
+ */
+export async function askStream(
+    question: string,
+    conversationId: string | null,
+    onProgress: (progress: AskProgress) => void,
+): Promise<AskAnswer> {
+    const headers: Record<string, string> = { Accept: 'text/event-stream', 'Content-Type': 'application/json' };
+    const xsrf = readCookie('XSRF-TOKEN');
+    if (xsrf) headers['X-XSRF-TOKEN'] = xsrf;
+
+    let res: Response;
+    try {
+        res = await fetch('/api/ask', {
+            method: 'POST',
+            credentials: 'include',
+            headers,
+            body: JSON.stringify({ question, conversation_id: conversationId }),
+        });
+    } catch {
+        throw new ApiError(0, NETWORK_ERROR);
+    }
+    if (res.status === 401 || res.status === 419) unauthorizedHandler?.();
+    if (!res.ok || !res.body) {
+        let data: unknown = null;
+        try {
+            data = await res.json();
+        } catch {
+            data = null;
+        }
+        throw new ApiError(res.status, errorMessage(res.status, data));
+    }
+
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    for (;;) {
+        let chunk: ReadableStreamReadResult<string>;
+        try {
+            chunk = await reader.read();
+        } catch {
+            throw new ApiError(0, NETWORK_ERROR);
+        }
+        if (chunk.done) break;
+        buffer += chunk.value.replace(/\r\n/g, '\n');
+
+        // Events end with a blank line; anything after the last one waits for the next chunk.
+        let end: number;
+        while ((end = buffer.indexOf('\n\n')) >= 0) {
+            const block = buffer.slice(0, end);
+            buffer = buffer.slice(end + 2);
+            let name = 'message';
+            let data = '';
+            for (const line of block.split('\n')) {
+                if (line.startsWith('event:')) name = line.slice(6).trim();
+                else if (line.startsWith('data:')) data += line.slice(5).trimStart();
+            }
+            if (name === 'tool') onProgress({ type: 'tool', name: JSON.parse(data).name });
+            else if (name === 'delta') onProgress({ type: 'delta', text: JSON.parse(data).text });
+            else if (name === 'done') return JSON.parse(data) as AskAnswer;
+            else if (name === 'error') throw new ApiError(502, JSON.parse(data).message);
+        }
+    }
+    throw new ApiError(502, 'AI의 답이 중간에 끊겼습니다. 다시 시도해주세요');
+}
+
 export async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     const init: RequestInit = { method, credentials: 'include', headers };

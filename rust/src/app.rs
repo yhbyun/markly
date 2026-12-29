@@ -1,6 +1,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::prelude::*;
 use laravel::{Application, inertia, model};
+use laravel::validation::InvalidInput;
 use serde_json::json;
 
 use crate::config::services::Markly;
@@ -30,7 +31,16 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_errors(|errors, _| {
             // An unknown id and someone else's bookmark get the same words, which the dashboard shows...
-            errors.respond(|response, _error, request| {
+            errors.respond(|response, error, request| {
+                // The API answers bad input with JSON even when the request asked for an event
+                // stream, instead of the redirect back that a browser form would get...
+                if let Some(invalid) = error.downcast_ref::<InvalidInput>()
+                    && request.uri().path().starts_with("/api/")
+                    && !request.expects_json()
+                {
+                    let body = json!({ "message": invalid.to_string(), "errors": invalid });
+                    return (StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response();
+                }
                 if response.status() == StatusCode::NOT_FOUND
                     && request.wants_json()
                     && request.uri().path().starts_with("/api/bookmarks/")
