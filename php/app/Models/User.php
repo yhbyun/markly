@@ -37,6 +37,12 @@ class User extends Authenticatable
         return $this->hasMany(Tag::class);
     }
 
+    /** @return HasMany<AiUsage, $this> */
+    public function aiUsages(): HasMany
+    {
+        return $this->hasMany(AiUsage::class);
+    }
+
     /**
      * The user as the frontend sees it (SharedProps.auth.user).
      *

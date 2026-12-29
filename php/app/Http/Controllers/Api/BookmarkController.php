@@ -9,6 +9,7 @@ use App\Http\Resources\BookmarkResource;
 use App\Models\Bookmark;
 use App\Models\User;
 use App\Services\PageMetaReader;
+use App\Support\AiBudget;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -106,7 +107,9 @@ class BookmarkController extends Controller
             // A new URL is a new page: the old screenshot, summary and suggestions are wrong now.
             if ($bookmark->wasChanged('url')) {
                 $bookmark->queueScreenshot();
-                $bookmark->forceFill(['summary' => null, 'summarized_at' => null, 'suggested_tags' => null])->save();
+                $bookmark->forceFill([
+                    'summary' => null, 'summarized_at' => null, 'suggested_tags' => null, 'ai_status' => 'none',
+                ])->save();
                 $bookmark->queueAnalysis();
             }
         });
@@ -144,7 +147,9 @@ class BookmarkController extends Controller
     {
         Gate::authorize('manage', $bookmark);
 
-        $bookmark->queueAnalysis();
+        if (! $bookmark->queueAnalysis()) {
+            return response()->json(['message' => AiBudget::MESSAGE], 429);
+        }
 
         return (new BookmarkResource($bookmark->load('tags')))->response()->setStatusCode(202);
     }

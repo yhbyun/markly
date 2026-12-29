@@ -24,4 +24,10 @@ return [
         'max_bytes' => 64 * 1024 * 1024,
         'max_sockets' => 32,
     ],
+
+    // Model calls cost money per token. Each user gets this many tokens (input plus output)
+    // in any 24 hours; past it, questions and page analyses wait.
+    'ai' => [
+        'tokens_per_day' => (int) env('AI_TOKENS_PER_DAY', 100_000),
+    ],
 ];

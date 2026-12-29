@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Ai\Agents\BookmarkAssistant;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\AiBudget;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
@@ -12,6 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\StreamedEvent;
 use Laravel\Ai\Exceptions\AiException;
 use Laravel\Ai\Models\Conversation;
+use Laravel\Ai\Responses\StreamedAgentResponse;
 use Laravel\Ai\Streaming\Events\Error;
 use Laravel\Ai\Streaming\Events\TextDelta;
 use Laravel\Ai\Streaming\Events\ToolCall;
@@ -40,6 +42,10 @@ class AskController extends Controller
             return response()->json(['message' => '대화를 찾을 수 없습니다. 새 대화로 다시 물어봐주세요'], 404);
         }
 
+        if (AiBudget::exceeded($user)) {
+            return response()->json(['message' => AiBudget::MESSAGE], 429);
+        }
+
         if (str_contains((string) $request->header('Accept'), 'text/event-stream')) {
             return $this->stream($user, $data['question'], $conversationId);
         }
@@ -53,6 +59,8 @@ class AskController extends Controller
 
             return response()->json(['message' => 'AI가 답하지 못했습니다. 잠시 후 다시 시도해주세요'], 502);
         }
+        // Usage covers every step of the run: each tool round trip sends the whole history again.
+        AiBudget::record($user, 'ask', $response->usage, $response->meta->model);
 
         $answer = trim($response->text);
         if ($answer === '') {
@@ -77,7 +85,8 @@ class AskController extends Controller
     {
         $stream = (new BookmarkAssistant($user))
             ->continueOrStart($conversationId, as: $user)
-            ->stream($question);
+            ->stream($question)
+            ->then(fn (StreamedAgentResponse $done) => AiBudget::record($user, 'ask', $done->usage, $done->meta->model));
 
         return response()->eventStream(function () use ($stream, $user) {
             $answer = '';

@@ -6,6 +6,7 @@ use App\Ai\Agents\BookmarkSummarizer;
 use App\Ai\Agents\TagSuggester;
 use App\Models\Bookmark;
 use App\Services\PageText;
+use App\Support\AiBudget;
 use App\Support\Fetch\BlockedUrl;
 use App\Support\Fetch\FetchFailed;
 use App\Support\SuggestedTags;
@@ -47,6 +48,14 @@ class AnalyzeBookmark implements ShouldQueue
             return;
         }
 
+        // Checked again here: jobs queued before the user ran out would otherwise all run.
+        if (AiBudget::exceeded($bookmark->user)) {
+            Log::info('Analysis skipped: AI budget used up', ['bookmark' => $this->bookmarkId]);
+            $this->markFailed();
+
+            return;
+        }
+
         // A page that can't be read now won't be readable on the next try either.
         try {
             $text = $pages->read($this->url);
@@ -72,12 +81,18 @@ class AnalyzeBookmark implements ShouldQueue
         $current = $bookmark->tags()->pluck('name')->all();
 
         // Model errors are thrown: the queue tries again after the backoff, and failed() runs after the last try.
-        $summary = trim((string) (new BookmarkSummarizer)->prompt(
+        // Each run is recorded as soon as it returns, so a retry after the second call
+        // fails still counts the first one.
+        $summarized = (new BookmarkSummarizer)->prompt(
             BookmarkSummarizer::promptFor($bookmark->title, $text)
-        ));
+        );
+        AiBudget::record($bookmark->user, 'summary', $summarized->usage, $summarized->meta->model);
+        $summary = trim($summarized->text);
+
         $reply = (new TagSuggester)->prompt(
             TagSuggester::promptFor($bookmark->title, $text, $existing, $current)
         );
+        AiBudget::record($bookmark->user, 'tags', $reply->usage, $reply->meta->model);
         $suggested = SuggestedTags::clean($reply['tags'] ?? [], $current);
 
         // Check again inside the transaction: the URL may have changed while the models ran.

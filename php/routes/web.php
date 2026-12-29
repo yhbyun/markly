@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AiUsageController;
 use App\Http\Controllers\Api\AskController;
 use App\Http\Controllers\Api\BookmarkController;
 use App\Http\Controllers\Api\PageMetaController;
@@ -45,6 +46,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/tags', [TagController::class, 'index']);
         // One question can take several paid model calls (a tool round trip each).
         Route::post('/ask', [AskController::class, 'store'])->middleware('throttle:asks');
+        Route::get('/ai/usage', [AiUsageController::class, 'show']);
         Route::post('/meta', [PageMetaController::class, 'store'])->middleware('throttle:meta');
     });
 });

@@ -57,6 +57,12 @@ export interface AskAnswer {
     conversation_id: string;
 }
 
+/** Tokens spent on AI in the last 24 hours, and how many the user may spend. */
+export interface AiUsage {
+    used: number;
+    limit: number;
+}
+
 export interface PageMeta {
     url: string;
     title: string | null;
@@ -297,6 +303,7 @@ export const api = {
     ask: (question: string, conversationId: string | null = null) =>
         request<AskAnswer>('POST', '/api/ask', { question, conversation_id: conversationId }),
 
+    aiUsage: () => request<AiUsage>('GET', '/api/ai/usage'),
     tags: () => request<TagCount[]>('GET', '/api/tags'),
     meta: (url: string) => request<PageMeta>('POST', '/api/meta', { url }),
 };

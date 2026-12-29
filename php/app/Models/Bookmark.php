@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Jobs\AnalyzeBookmark;
 use App\Jobs\CaptureScreenshot;
+use App\Support\AiBudget;
 use Database\Factories\BookmarkFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -52,13 +53,20 @@ class Bookmark extends Model
     /**
      * Marks the AI results pending and queues a summary and tag suggestions for the current
      * URL, once the surrounding transaction (if any) has committed. The old results stay
-     * visible until the new ones arrive.
+     * visible until the new ones arrive. Returns false, and queues nothing, when the owner
+     * has used up their AI budget.
      */
-    public function queueAnalysis(): void
+    public function queueAnalysis(): bool
     {
+        if (AiBudget::exceeded($this->user)) {
+            return false;
+        }
+
         $this->forceFill(['ai_status' => 'pending'])->save();
 
         AnalyzeBookmark::dispatch($this->id, $this->url)->afterCommit();
+
+        return true;
     }
 
     /**
