@@ -9,16 +9,23 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\StreamedEvent;
 use Laravel\Ai\Exceptions\AiException;
 use Laravel\Ai\Models\Conversation;
+use Laravel\Ai\Streaming\Events\Error;
+use Laravel\Ai\Streaming\Events\TextDelta;
+use Laravel\Ai\Streaming\Events\ToolCall;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class AskController extends Controller
 {
     /**
      * Answers a question from the signed-in user's own bookmarks. Without a conversation_id
      * the question starts a new conversation; with one it continues that conversation.
+     * A request that accepts text/event-stream gets the answer as it is written.
      */
-    public function store(Request $request): JsonResponse
+    public function store(Request $request): JsonResponse|StreamedResponse
     {
         $data = $request->validate([
             'question' => ['required', 'string', 'max:500'],
@@ -31,6 +38,10 @@ class AskController extends Controller
         if ($conversationId !== null
             && ! Conversation::whereKey($conversationId)->whereMorphedTo('participant', $user)->exists()) {
             return response()->json(['message' => '대화를 찾을 수 없습니다. 새 대화로 다시 물어봐주세요'], 404);
+        }
+
+        if (str_contains((string) $request->header('Accept'), 'text/event-stream')) {
+            return $this->stream($user, $data['question'], $conversationId);
         }
 
         try {
@@ -54,6 +65,58 @@ class AskController extends Controller
             'sources' => self::sources($user, $answer),
             'conversation_id' => $response->conversationId,
         ]);
+    }
+
+    /**
+     * Server-sent events: "tool" when the assistant starts a search, "delta" for each piece of
+     * text, then "done" with the whole answer, its sources and the conversation id, or "error".
+     * Text written before a tool call is thrown away, like the page does on a "tool" event, so
+     * the answer is what the model wrote after its last search.
+     */
+    private function stream(User $user, string $question, ?string $conversationId): StreamedResponse
+    {
+        $stream = (new BookmarkAssistant($user))
+            ->continueOrStart($conversationId, as: $user)
+            ->stream($question);
+
+        return response()->eventStream(function () use ($stream, $user) {
+            $answer = '';
+            try {
+                foreach ($stream as $event) {
+                    if ($event instanceof TextDelta) {
+                        $answer .= $event->delta;
+                        yield self::event('delta', ['text' => $event->delta]);
+                    } elseif ($event instanceof ToolCall) {
+                        $answer = '';
+                        yield self::event('tool', ['name' => $event->toolCall->name]);
+                    } elseif ($event instanceof Error) {
+                        throw new \RuntimeException($event->message);
+                    }
+                }
+            } catch (Throwable $e) {
+                report($e);
+                yield self::event('error', ['message' => 'AI가 답하지 못했습니다. 잠시 후 다시 시도해주세요']);
+
+                return;
+            }
+
+            $answer = trim($answer);
+            if ($answer === '') {
+                yield self::event('error', ['message' => 'AI가 답을 마무리하지 못했습니다. 질문을 바꿔 다시 시도해주세요']);
+
+                return;
+            }
+            yield self::event('done', [
+                'answer' => $answer,
+                'sources' => self::sources($user, $answer),
+                'conversation_id' => $stream->conversationId,
+            ]);
+        }, endStreamWith: null);
+    }
+
+    private static function event(string $name, array $data): StreamedEvent
+    {
+        return new StreamedEvent($name, json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
 
     /**
