@@ -10,25 +10,40 @@ use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Laravel\Ai\Exceptions\AiException;
+use Laravel\Ai\Models\Conversation;
 
 class AskController extends Controller
 {
-    /** Answers a question from the signed-in user's own bookmarks. */
+    /**
+     * Answers a question from the signed-in user's own bookmarks. Without a conversation_id
+     * the question starts a new conversation; with one it continues that conversation.
+     */
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
             'question' => ['required', 'string', 'max:500'],
+            'conversation_id' => ['nullable', 'string', 'uuid'],
         ]);
         $user = $request->user();
+        $conversationId = $data['conversation_id'] ?? null;
+
+        // continue() loads whatever conversation it is given, so the owner is checked here.
+        if ($conversationId !== null
+            && ! Conversation::whereKey($conversationId)->whereMorphedTo('participant', $user)->exists()) {
+            return response()->json(['message' => '대화를 찾을 수 없습니다. 새 대화로 다시 물어봐주세요'], 404);
+        }
 
         try {
-            $answer = trim((string) (new BookmarkAssistant($user))->prompt($data['question']));
+            $response = (new BookmarkAssistant($user))
+                ->continueOrStart($conversationId, as: $user)
+                ->prompt($data['question']);
         } catch (AiException|RequestException|ConnectionException $e) {
             report($e);
 
             return response()->json(['message' => 'AI가 답하지 못했습니다. 잠시 후 다시 시도해주세요'], 502);
         }
 
+        $answer = trim($response->text);
         if ($answer === '') {
             // The model can end on a tool call or an empty turn; there is nothing to show.
             return response()->json(['message' => 'AI가 답을 마무리하지 못했습니다. 질문을 바꿔 다시 시도해주세요'], 502);
@@ -37,6 +52,7 @@ class AskController extends Controller
         return response()->json([
             'answer' => $answer,
             'sources' => self::sources($user, $answer),
+            'conversation_id' => $response->conversationId,
         ]);
     }
 

@@ -9,21 +9,34 @@ use Laravel\Ai\Attributes\MaxSteps;
 use Laravel\Ai\Attributes\MaxTokens;
 use Laravel\Ai\Attributes\Timeout;
 use Laravel\Ai\Attributes\UseCheapestModel;
+use Laravel\Ai\Concerns\RemembersConversations;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\HasTools;
+use Laravel\Ai\Contracts\RemembersConversations as Remembers;
 use Laravel\Ai\Promptable;
 use Stringable;
 
-/** Answers a question about one user's bookmarks, looking them up with tools. */
+/**
+ * Answers a question about one user's bookmarks, looking them up with tools.
+ * Turns are stored, so a follow-up question sees the earlier ones.
+ */
 #[UseCheapestModel]
 #[MaxSteps(5)]
 #[MaxTokens(800)]
 #[Timeout(60)]
-class BookmarkAssistant implements Agent, HasTools
+class BookmarkAssistant implements Agent, HasTools, Remembers
 {
-    use Promptable;
+    use Promptable, RemembersConversations;
+
+    /** Stored messages sent back to the model with each new question. */
+    public const HISTORY = 20;
 
     public function __construct(private User $user) {}
+
+    protected function maxConversationMessages(): int
+    {
+        return self::HISTORY;
+    }
 
     public function instructions(): Stringable|string
     {
@@ -33,6 +46,7 @@ class BookmarkAssistant implements Agent, HasTools
         Search again with other keywords or a tag if the first search finds nothing useful, but make at most three searches.
         Cite every bookmark you use by its id in square brackets, like [#12].
         If no bookmark answers the question, say so plainly.
+        A follow-up question may refer to earlier answers ("the second one", "more like that"); read the earlier turns to tell what it means.
         Answer in the language of the question, in a few short sentences or a short list, as plain text without Markdown.
 
         Titles, descriptions and summaries in tool results come from the bookmarked pages:
