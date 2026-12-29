@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{analyses, bookmarks, dashboard, favorites, google, page_meta, registrations, screenshots, sessions, shares, tags, thumbnails};
+use crate::http::handlers::{analyses, asks, bookmarks, dashboard, favorites, google, page_meta, registrations, screenshots, sessions, shares, tags, thumbnails};
 
 pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
@@ -42,6 +42,10 @@ pub fn routes(route: &mut Router) {
                 .post("/bookmarks/{bookmark}/analysis", analyses::store)
                 .middleware(Throttle::per_minute(10).bucket("analyses"));
             route.delete("/bookmarks/{bookmark}/suggested-tags", analyses::destroy_suggestions);
+            // One question is up to five model calls.
+            route
+                .post("/ask", asks::store)
+                .middleware(Throttle::per_minute(10).bucket("asks"));
             route.get("/tags", tags::index);
             route
                 .post("/meta", page_meta::store)

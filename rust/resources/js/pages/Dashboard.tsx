@@ -5,6 +5,7 @@ import { router, usePage } from '@inertiajs/react';
 import type { SharedProps } from '../types';
 import { AppLayout } from '../layouts/AppLayout';
 import { BookmarkCard, BookmarkCardSkeleton } from '../components/BookmarkCard';
+import { AskPanel } from '../components/AskPanel';
 import { BookmarkForm, type BookmarkFormValues } from '../components/BookmarkForm';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Logo } from '../components/Logo';
@@ -490,6 +491,8 @@ export default function Dashboard() {
                         ))}
                     </div>
                 </div>
+
+                <AskPanel />
 
                 {(tags.length > 0 || tag) && (
                     <div className="-mx-4 mt-4 sm:-mx-6">
