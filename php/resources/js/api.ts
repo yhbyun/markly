@@ -44,6 +44,18 @@ export interface TagCount {
 
 
 
+export interface AskSource {
+    id: number;
+    title: string;
+    url: string;
+}
+
+/** An answer from your own bookmarks; `sources` are the bookmarks it cites as [#id]. */
+export interface AskAnswer {
+    answer: string;
+    sources: AskSource[];
+}
+
 export interface PageMeta {
     url: string;
     title: string | null;
@@ -208,6 +220,9 @@ export const api = {
     analyze: (id: number) => request<Bookmark>('POST', `/api/bookmarks/${id}/analysis`),
     /** Close the suggestion chips. */
     dismissSuggestions: (id: number) => request<Bookmark>('DELETE', `/api/bookmarks/${id}/suggested-tags`),
+
+    /** Ask the AI a question about your bookmarks. */
+    ask: (question: string) => request<AskAnswer>('POST', '/api/ask', { question }),
 
     tags: () => request<TagCount[]>('GET', '/api/tags'),
     meta: (url: string) => request<PageMeta>('POST', '/api/meta', { url }),
