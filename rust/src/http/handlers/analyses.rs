@@ -3,12 +3,15 @@ use laravel::prelude::*;
 
 use crate::http::handlers::bookmarks;
 use crate::models::{Bookmark, BookmarkPolicy, BookmarkResource, User};
+use crate::support::ai_budget;
 
 /// "다시 분석" on a card: a fresh summary and fresh tag suggestions, made in the background.
 pub async fn store(user: Authenticated<User>, mut bookmark: Bookmark) -> laravel::Result<(StatusCode, Json<BookmarkResource>)> {
     user.authorize(BookmarkPolicy::manage, &bookmark).await?;
 
-    bookmark.queue_analysis().await?;
+    if !bookmark.queue_analysis().await? {
+        laravel::abort!(429, ai_budget::MESSAGE);
+    }
 
     Ok((StatusCode::ACCEPTED, Json(bookmarks::resource(bookmark.id).await?)))
 }

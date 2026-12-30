@@ -1,6 +1,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::prelude::*;
 use laravel::{Application, inertia, model};
+use laravel::http::header::ACCEPT;
 use laravel::validation::InvalidInput;
 use serde_json::json;
 
@@ -40,6 +41,16 @@ pub fn configure() -> ApplicationBuilder {
                 {
                     let body = json!({ "message": invalid.to_string(), "errors": invalid });
                     return (StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response();
+                }
+                // The same for the other refusals before a stream starts: someone else's conversation
+                // (404), the rate limit or a used-up AI budget (429).
+                let wants_stream = request
+                    .headers()
+                    .get(ACCEPT)
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|v| v.contains("text/event-stream"));
+                if response.status().is_client_error() && request.uri().path().starts_with("/api/") && wants_stream {
+                    return (response.status(), Json(json!({ "message": error.to_string() }))).into_response();
                 }
                 if response.status() == StatusCode::NOT_FOUND
                     && request.wants_json()

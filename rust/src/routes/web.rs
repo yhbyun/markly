@@ -46,6 +46,7 @@ pub fn routes(route: &mut Router) {
             route
                 .post("/ask", asks::store)
                 .middleware(Throttle::per_minute(10).bucket("asks"));
+            route.get("/ai/usage", asks::usage);
             route.get("/tags", tags::index);
             route
                 .post("/meta", page_meta::store)

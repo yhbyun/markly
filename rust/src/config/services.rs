@@ -15,6 +15,10 @@ pub struct Markly {
     /// Comma-separated addresses or networks of the TLS proxy in front of the server; empty trusts none...
     #[env("TRUSTED_PROXIES", default = "")]
     pub trusted_proxies: String,
+    /// Tokens (input plus output) each user may spend on model calls in any 24 hours; past it,
+    /// questions and page analyses wait. See `support::ai_budget`.
+    #[env("AI_TOKENS_PER_DAY", default = 100_000)]
+    pub ai_tokens_per_day: u64,
 }
 
 impl Markly {

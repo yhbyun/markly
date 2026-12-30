@@ -1,6 +1,6 @@
 import { MessageCircleQuestion, RotateCcw, Send } from 'lucide-react';
-import { type FormEvent, Fragment, useState } from 'react';
-import { type AskAnswer, ApiError, askStream, statusMessage } from '../api';
+import { type FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
+import { type AiUsage, type AskAnswer, ApiError, api, askStream, statusMessage } from '../api';
 import { Spinner } from './Spinner';
 
 interface Turn {
@@ -27,6 +27,13 @@ export function AskPanel() {
     const [turns, setTurns] = useState<Turn[]>([]);
     const [conversationId, setConversationId] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [usage, setUsage] = useState<AiUsage | null>(null);
+
+    // The line under the form is a hint, so a failed fetch just leaves it out.
+    const refreshUsage = useCallback(() => {
+        api.aiUsage().then(setUsage, () => setUsage(null));
+    }, []);
+    useEffect(refreshUsage, [refreshUsage]);
 
     const submit = async (e: FormEvent) => {
         e.preventDefault();
@@ -55,6 +62,7 @@ export function AskPanel() {
         } finally {
             setAsking(false);
             setLive(null);
+            refreshUsage();
         }
     };
 
@@ -124,6 +132,12 @@ export function AskPanel() {
                     묻기
                 </button>
             </form>
+
+            {usage && (
+                <p className={`mt-2 px-1 text-xs ${usage.used >= usage.limit ? 'text-red-600 dark:text-red-400' : 'text-zinc-400'}`}>
+                    최근 24시간 AI 사용량 {usage.used.toLocaleString()} / {usage.limit.toLocaleString()} 토큰
+                </p>
+            )}
 
             {error && !asking && (
                 <p role="alert" className="mt-3 px-1 text-sm text-red-600 dark:text-red-400">

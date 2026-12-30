@@ -7,7 +7,7 @@ use laravel::queue::{Queueable, job};
 use crate::ai::{BookmarkSummarizer, TagSuggester};
 use crate::models::{Bookmark, Tag};
 use crate::support::fetch::Fetcher;
-use crate::support::{page_text, suggested_tags};
+use crate::support::{ai_budget, page_text, suggested_tags};
 
 /// How many of the user's most used tags go into the tag prompt.
 const EXISTING_TAGS_IN_PROMPT: u64 = 50;
@@ -28,6 +28,12 @@ impl AnalyzeBookmark {
         let Some(bookmark) = self.current().await? else {
             return Ok(());
         };
+
+        // Checked again here: jobs queued before the user ran out would otherwise all run.
+        if ai_budget::exceeded(bookmark.user_id).await? {
+            tracing::info!(bookmark = self.bookmark_id, "analysis skipped: AI budget used up");
+            return self.mark_failed().await;
+        }
 
         // A page that can't be read now won't be readable on the next try either.
         let text = match page_text::read(&fetcher, &self.url).await {
@@ -51,10 +57,14 @@ impl AnalyzeBookmark {
 
         // Model errors are returned: the queue tries again after the backoff, and `failed` runs
         // after the last try.
+        // Each run is recorded as soon as it returns, so a retry after the second call fails still
+        // counts the first one.
         let summary = BookmarkSummarizer.prompt(BookmarkSummarizer::prompt_for(&bookmark.title, &text)).await?;
+        ai_budget::record(bookmark.user_id, "summary", &summary.usage, &summary.model).await?;
         let reply = TagSuggester
             .prompt(TagSuggester::prompt_for(&bookmark.title, &text, &existing, &current))
             .await?;
+        ai_budget::record(bookmark.user_id, "tags", &reply.usage, &reply.model).await?;
         let suggested = suggested_tags::clean(reply.output.tags, &current);
 
         // Check again in the transaction: the URL may have changed while the models ran.

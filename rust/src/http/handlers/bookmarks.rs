@@ -217,6 +217,7 @@ pub async fn update(
                 summary: None::<String>,
                 summarized_at: None::<Timestamp>,
                 suggested_tags: None::<Vec<String>>,
+                ai_status: "none",
             })
             .await?;
             bookmark.queue_analysis().await?;

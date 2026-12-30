@@ -9,6 +9,7 @@ use serde_json::json;
 
 use crate::ai::BookmarkAssistant;
 use crate::models::{Bookmark, User};
+use crate::support::ai_budget;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -48,6 +49,9 @@ pub async fn store(
     headers: HeaderMap,
     Valid(form): Valid<Question>,
 ) -> laravel::Result<Response> {
+    if ai_budget::exceeded(user.id).await? {
+        laravel::abort!(429, ai_budget::MESSAGE);
+    }
     let wants_stream = headers.get(ACCEPT).and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains("text/event-stream"));
     if wants_stream {
         // Once the stream starts the status is 200, so the owner is checked before it.
@@ -65,7 +69,10 @@ pub async fn store(
         .prompt(form.question)
         .await;
     let (answer, conversation_id) = match result {
-        Ok(response) => (response.output.trim().to_owned(), response.conversation_id),
+        Ok(response) => {
+            ai_budget::record(user.id, "ask", &response.usage, &response.model).await?;
+            (response.output.trim().to_owned(), response.conversation_id)
+        }
         Err(error) if error.status() == 404 => {
             laravel::abort!(404, MISSING);
         }
@@ -127,7 +134,13 @@ fn stream(user: User, form: Question) -> EventStream {
                     answer.clear();
                     sse.send(Event::new("tool", Json(json!({ "name": call.name })))).await?;
                 }
-                Ok(AiEvent::Finished(response)) => conversation_id = response.conversation_id,
+                Ok(AiEvent::Finished(response)) => {
+                    // The answer is already on the screen; a lost usage row is only logged.
+                    if let Err(error) = ai_budget::record(user_id, "ask", &response.usage, &response.model).await {
+                        tracing::error!(%error, "ask usage not saved");
+                    }
+                    conversation_id = response.conversation_id;
+                }
                 Ok(_) => {}
                 Err(error) => {
                     tracing::error!(%error, "ask stream failed");
@@ -176,4 +189,9 @@ pub async fn sources(user_id: u64, answer: &str) -> laravel::Result<Vec<Source>>
         .filter_map(|id| found.iter().find(|b| b.id == id))
         .map(|b| Source { id: b.id, title: b.title.clone(), url: b.url.clone() })
         .collect())
+}
+
+/// The tokens the signed-in user spent in the last 24 hours, and the limit.
+pub async fn usage(Authenticated(user): Authenticated<User>) -> laravel::Result<Json<ai_budget::Summary>> {
+    Ok(Json(ai_budget::of(user.id).await?))
 }

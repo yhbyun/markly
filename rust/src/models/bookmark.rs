@@ -6,6 +6,7 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::jobs::{AnalyzeBookmark, CaptureScreenshot};
+use crate::support::ai_budget;
 use crate::models::{Tag, User};
 
 #[model]
@@ -106,11 +107,15 @@ impl Bookmark {
     }
 
     /// Marks the AI results pending and queues a summary and tag suggestions for the current URL.
-    /// The old results stay visible until the new ones arrive.
-    pub async fn queue_analysis(&mut self) -> laravel::Result<()> {
+    /// The old results stay visible until the new ones arrive. Returns false, and queues nothing,
+    /// when the owner has used up their AI budget.
+    pub async fn queue_analysis(&mut self) -> laravel::Result<bool> {
+        if ai_budget::exceeded(self.user_id).await? {
+            return Ok(false);
+        }
         update!(self { ai_status: "pending" }).await?;
         AnalyzeBookmark { bookmark_id: self.id, url: self.url.clone() }.dispatch().await?;
-        Ok(())
+        Ok(true)
     }
 }
 
