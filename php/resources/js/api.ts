@@ -233,6 +233,81 @@ export async function askStream(
     throw new ApiError(502, 'AI의 답이 중간에 끊겼습니다. 다시 시도해주세요');
 }
 
+/** How long a queued answer may go without an event before the page gives up on it. */
+const QUEUED_SILENCE_MS = 60_000;
+
+type AskUpdate = { ask_id: string } & (
+    | { type: 'tool'; name: string }
+    | { type: 'delta'; text: string }
+    | { type: 'done'; sources: AskSource[]; conversation_id: string }
+    | { type: 'error'; message: string }
+);
+
+/** A v4 UUID. crypto.randomUUID needs a secure context; getRandomValues doesn't. */
+function uuid(): string {
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/**
+ * Asks for an answer written by a queue worker, which broadcasts it on the user's channel as
+ * "AskUpdate" events: the same tool / delta / done / error steps as {@link askStream}. The page
+ * picks the ask id and listens before it asks, so no event can come before it knows the id.
+ * Without a live socket it asks with server-sent events instead.
+ */
+export async function askQueued(
+    userId: number,
+    question: string,
+    conversationId: string | null,
+    onProgress: (progress: AskProgress) => void,
+): Promise<AskAnswer> {
+    if (!echoIsConfigured() || echo().connectionStatus() !== 'connected') {
+        return askStream(question, conversationId, onProgress);
+    }
+
+    const askId = uuid();
+    const channel = echo().private(`users.${userId}`);
+    let listener: ((e: AskUpdate) => void) | undefined;
+    let timer: number | undefined;
+
+    const answered = new Promise<AskAnswer>((resolve, reject) => {
+        // The worker sends the text in pieces and done without it: the answer is the text after the last search.
+        let text = '';
+        const wait = () => {
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() => reject(new ApiError(504, 'AI의 답이 오지 않았습니다. 다시 시도해주세요')), QUEUED_SILENCE_MS);
+        };
+        wait();
+        listener = (e) => {
+            if (e.ask_id !== askId) return; // another tab's question
+            wait();
+            if (e.type === 'tool') {
+                text = '';
+                onProgress({ type: 'tool', name: e.name });
+            } else if (e.type === 'delta') {
+                text += e.text;
+                onProgress({ type: 'delta', text: e.text });
+            } else if (e.type === 'done') {
+                resolve({ answer: text.trim(), sources: e.sources, conversation_id: e.conversation_id });
+            } else {
+                reject(new ApiError(502, e.message));
+            }
+        };
+        channel.listen('AskUpdate', listener);
+    });
+
+    try {
+        await request('POST', '/api/ask/queued', { question, conversation_id: conversationId, ask_id: askId });
+        return await answered;
+    } finally {
+        window.clearTimeout(timer);
+        if (listener) channel.stopListening('AskUpdate', listener);
+    }
+}
+
 export async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     const init: RequestInit = { method, credentials: 'include', headers };

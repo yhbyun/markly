@@ -1,6 +1,6 @@
 import { MessageCircleQuestion, RotateCcw, Send } from 'lucide-react';
 import { type FormEvent, Fragment, useCallback, useEffect, useState } from 'react';
-import { type AiUsage, type AskAnswer, ApiError, api, askStream, statusMessage } from '../api';
+import { type AiUsage, type AskAnswer, ApiError, api, askQueued, statusMessage } from '../api';
 import { Spinner } from './Spinner';
 
 interface Turn {
@@ -18,9 +18,10 @@ interface Live {
 /**
  * "내 북마크에 물어보기": a short conversation. Each answer comes back with a conversation id,
  * and the next question sends it, so the server can show the model the earlier turns. The
- * answer streams in as it is written; once it is done, the cited bookmarks become links.
+ * answer is written by a queue worker and streams in over the websocket as it is written; once
+ * it is done, the cited bookmarks become links.
  */
-export function AskPanel() {
+export function AskPanel({ userId }: { userId: number }) {
     const [question, setQuestion] = useState('');
     const [asking, setAsking] = useState(false);
     const [live, setLive] = useState<Live | null>(null);
@@ -43,7 +44,7 @@ export function AskPanel() {
         setError(null);
         setLive({ question: q, text: '', searching: false });
         try {
-            const result = await askStream(q, conversationId, (p) =>
+            const result = await askQueued(userId, q, conversationId, (p) =>
                 setLive((l) =>
                     l &&
                     (p.type === 'tool'

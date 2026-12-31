@@ -47,6 +47,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/tags', [TagController::class, 'index']);
         // One question can take several paid model calls (a tool round trip each).
         Route::post('/ask', [AskController::class, 'store'])->middleware('throttle:asks');
+        Route::post('/ask/queued', [AskController::class, 'queue'])->middleware('throttle:asks');
         Route::get('/ai/usage', [AiUsageController::class, 'show']);
         Route::post('/meta', [PageMetaController::class, 'store'])->middleware('throttle:meta');
         // Tokens for MCP clients (routes/ai.php).
