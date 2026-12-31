@@ -8,13 +8,14 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
-	"go.laravel.com/storage"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/actions"
+	"app/events"
 	"app/models"
 	"app/services"
 	"app/support/pagemeta"
@@ -189,12 +190,8 @@ func Store(r *web.Request) *web.Response {
 		if err := syncTags(ctx, user.ID, &bookmark, tags); err != nil {
 			return err
 		}
-		if err := actions.QueueScreenshot(ctx, &bookmark); err != nil {
-			return err
-		}
 
-		_, err := actions.QueueAnalysis(ctx, &bookmark)
-		return err
+		return event.Dispatch(ctx, events.BookmarkPageChanged{Bookmark: bookmark})
 	})
 	if err != nil {
 		return web.Fail(err)
@@ -245,11 +242,8 @@ func Update(r *web.Request) *web.Response {
 			if err := model.Update(ctx, &bookmark, db.Values{"summary": nil, "summarized_at": nil, "suggested_tags": nil, "ai_status": "none"}); err != nil {
 				return err
 			}
-			if err := actions.QueueScreenshot(ctx, &bookmark); err != nil {
-				return err
-			}
-			_, err := actions.QueueAnalysis(ctx, &bookmark)
-			return err
+
+			return event.Dispatch(ctx, events.BookmarkPageChanged{Bookmark: bookmark})
 		}
 
 		return nil
@@ -272,13 +266,16 @@ func Destroy(r *web.Request) *web.Response {
 			return err
 		}
 
-		return deleteUnusedTags(ctx, bookmark.UserID)
+		if err := deleteUnusedTags(ctx, bookmark.UserID); err != nil {
+			return err
+		}
+
+		return event.Dispatch(ctx, events.BookmarkDeleted{
+			BookmarkID: bookmark.ID, UserID: bookmark.UserID, ThumbnailPath: bookmark.ThumbnailPath,
+		})
 	})
 	if err != nil {
 		return web.Fail(err)
-	}
-	if bookmark.ThumbnailPath != nil {
-		_ = storage.Delete(r, *bookmark.ThumbnailPath)
 	}
 
 	return web.NoContent()

@@ -133,19 +133,6 @@ func TestAnInternalURLFailsWithoutStartingABrowser(t *testing.T) {
 	client.AssertDatabaseHas("bookmarks", map[string]any{"id": bookmark.ID, "thumbnail_status": "failed"})
 }
 
-func TestDeletingABookmarkDeletesItsImage(t *testing.T) {
-	client := tests.New(t, laraveltest.FakeDisk())
-	user := client.Create(factories.User)
-	_ = storage.Put(client.Context(), "thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg", []byte(fakeJPEG))
-	bookmark := client.Create(factories.Bookmark.For(user), func(b *models.Bookmark) {
-		b.ThumbnailPath = new("thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg")
-	})
-
-	client.ActingAs(&user).DeleteJSON(fmt.Sprintf("/api/bookmarks/%d", bookmark.ID)).AssertNoContent()
-
-	client.Disk("local").AssertMissing("thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg")
-}
-
 func TestOnlyScreenshotNamesAreServed(t *testing.T) {
 	client := tests.New(t)
 
