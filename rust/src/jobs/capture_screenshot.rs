@@ -6,6 +6,7 @@ use laravel::queue::{Queueable, job};
 use laravel::storage;
 
 use crate::config::services::Markly;
+use crate::events;
 use crate::models::Bookmark;
 use crate::support::fetch::Fetcher;
 use crate::support::screenshot;
@@ -44,6 +45,8 @@ impl CaptureScreenshot {
             };
             let previous = bookmark.thumbnail_path.clone();
             update!(bookmark { thumbnail_path: &path, thumbnail_status: "ready" }).await?;
+            // Queued once the transaction commits, so a tab that fetches the bookmark sees the screenshot.
+            events::processed(&bookmark).await?;
 
             Ok(Some(previous))
         })
@@ -79,6 +82,6 @@ impl CaptureScreenshot {
             storage::delete(&old).await?;
         }
 
-        Ok(())
+        events::processed(&bookmark).await
     }
 }

@@ -5,6 +5,7 @@ use laravel::prelude::*;
 use laravel::queue::{Queueable, job};
 
 use crate::ai::{BookmarkSummarizer, TagSuggester};
+use crate::events;
 use crate::models::{Bookmark, Tag};
 use crate::support::fetch::Fetcher;
 use crate::support::{ai_budget, page_text, suggested_tags};
@@ -77,6 +78,8 @@ impl AnalyzeBookmark {
                     ai_status: "ready",
                 })
                 .await?;
+                // Queued once the transaction commits, so a tab that fetches the bookmark sees the summary.
+                events::processed(&bookmark).await?;
             }
             Ok(())
         })
@@ -96,6 +99,7 @@ impl AnalyzeBookmark {
     async fn mark_failed(&self) -> laravel::Result<()> {
         if let Some(mut bookmark) = self.current().await? {
             update!(bookmark { ai_status: "failed" }).await?;
+            events::processed(&bookmark).await?;
         }
         Ok(())
     }

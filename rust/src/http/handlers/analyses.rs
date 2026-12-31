@@ -1,8 +1,7 @@
-use laravel::broadcast;
 use laravel::model::update;
 use laravel::prelude::*;
 
-use crate::events::BookmarkSaved;
+use crate::events::{self, BookmarkSaved};
 use crate::http::handlers::bookmarks;
 use crate::models::{Bookmark, BookmarkPolicy, BookmarkResource, User};
 use crate::support::ai_budget;
@@ -14,6 +13,10 @@ pub async fn store(user: Authenticated<User>, mut bookmark: Bookmark) -> laravel
     if !bookmark.queue_analysis().await? {
         laravel::abort!(429, ai_budget::MESSAGE);
     }
+    // The other tabs show the card as pending until BookmarkProcessed arrives.
+    events::broadcast(BookmarkSaved { bookmark_id: bookmark.id, user_id: bookmark.user_id })
+        .to_others()
+        .await?;
 
     Ok((StatusCode::ACCEPTED, Json(bookmarks::resource(bookmark.id).await?)))
 }
@@ -23,7 +26,7 @@ pub async fn destroy_suggestions(user: Authenticated<User>, mut bookmark: Bookma
     user.authorize(BookmarkPolicy::manage, &bookmark).await?;
 
     update!(bookmark { suggested_tags: None::<Vec<String>> }).await?;
-    broadcast::event(BookmarkSaved { bookmark_id: bookmark.id, user_id: bookmark.user_id })
+    events::broadcast(BookmarkSaved { bookmark_id: bookmark.id, user_id: bookmark.user_id })
         .to_others()
         .await?;
 

@@ -1,3 +1,4 @@
+use laravel::broadcast::{self, Broadcast, PendingBroadcast};
 use laravel::event::Event;
 use laravel::queue::Queueable;
 
@@ -33,4 +34,33 @@ pub struct BookmarkDeleted {
     /// The file path stays on the server.
     #[event(skip)]
     pub thumbnail_path: Option<String>,
+}
+
+/// A queue worker finished a bookmark's screenshot or AI analysis, or gave up on it. Every open
+/// tab of the owner hears about it, including the one that saved the bookmark, and fetches the
+/// bookmark again.
+///
+/// Queued like the other broadcasts, not published from inside the job: if Reverb is down, only
+/// the delivery job fails, and the screenshot or summary the job just stored stays.
+#[derive(Event)]
+#[event(broadcast(private = "users.{user_id}"))]
+pub struct BookmarkProcessed {
+    #[event(rename = "id")]
+    pub bookmark_id: u64,
+    #[event(skip)]
+    pub user_id: u64,
+}
+
+/// The queue broadcasts go on. Run the worker with `--queue=broadcasts,default`.
+pub const BROADCASTS_QUEUE: &str = "broadcasts";
+
+/// Starts a broadcast whose delivery job goes on its own queue, which the worker empties first: on
+/// the default queue it would wait behind the screenshot and analysis jobs the same save queued.
+pub fn broadcast<E: Broadcast>(event: E) -> PendingBroadcast<E> {
+    broadcast::event(event).on_queue(BROADCASTS_QUEUE)
+}
+
+/// Tells the owner's tabs a worker is done with the bookmark.
+pub async fn processed(bookmark: &Bookmark) -> laravel::Result<()> {
+    broadcast(BookmarkProcessed { bookmark_id: bookmark.id, user_id: bookmark.user_id }).await
 }

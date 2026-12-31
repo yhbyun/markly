@@ -1,8 +1,7 @@
-use laravel::broadcast;
 use laravel::model::update;
 use laravel::prelude::*;
 
-use crate::events::BookmarkSaved;
+use crate::events::{self, BookmarkSaved};
 use crate::http::handlers::bookmarks;
 use crate::models::{Bookmark, BookmarkPolicy, BookmarkResource, User};
 
@@ -12,7 +11,7 @@ pub async fn store(user: Authenticated<User>, mut bookmark: Bookmark) -> laravel
 
     let starred = !bookmark.is_favorite;
     update!(bookmark { is_favorite: starred }).await?;
-    broadcast::event(BookmarkSaved { bookmark_id: bookmark.id, user_id: bookmark.user_id })
+    events::broadcast(BookmarkSaved { bookmark_id: bookmark.id, user_id: bookmark.user_id })
         .to_others()
         .await?;
 
