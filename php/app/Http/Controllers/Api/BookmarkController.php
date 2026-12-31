@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Events\BookmarkDeleted;
+use App\Events\BookmarkPageChanged;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Bookmarks\StoreBookmarkRequest;
 use App\Http\Requests\Bookmarks\UpdateBookmarkRequest;
@@ -16,7 +18,6 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 
 class BookmarkController extends Controller
 {
@@ -80,8 +81,7 @@ class BookmarkController extends Controller
                 'title' => filled($data['title']) ? $data['title'] : $data['url'],
             ]);
             $this->syncTags($user, $bookmark, $data['tags'] ?? []);
-            $bookmark->queueScreenshot();
-            $bookmark->queueAnalysis();
+            BookmarkPageChanged::dispatch($bookmark);
 
             return $bookmark;
         });
@@ -106,11 +106,10 @@ class BookmarkController extends Controller
             }
             // A new URL is a new page: the old screenshot, summary and suggestions are wrong now.
             if ($bookmark->wasChanged('url')) {
-                $bookmark->queueScreenshot();
                 $bookmark->forceFill([
                     'summary' => null, 'summarized_at' => null, 'suggested_tags' => null, 'ai_status' => 'none',
                 ])->save();
-                $bookmark->queueAnalysis();
+                BookmarkPageChanged::dispatch($bookmark);
             }
         });
 
@@ -124,10 +123,8 @@ class BookmarkController extends Controller
         DB::transaction(function () use ($request, $bookmark) {
             $bookmark->delete();
             $this->deleteUnusedTags($request->user());
+            BookmarkDeleted::dispatch($bookmark->id, $bookmark->user_id, $bookmark->thumbnail_path);
         });
-        if ($bookmark->thumbnail_path) {
-            Storage::delete($bookmark->thumbnail_path);
-        }
 
         return response()->noContent();
     }

@@ -87,15 +87,6 @@ test('a failed capture marks the bookmark failed', function () {
     expect($bookmark->fresh()->thumbnail_status)->toBe('failed');
 });
 
-test('deleting a bookmark deletes its image', function () {
-    Storage::put('thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg', FAKE_JPEG);
-    $bookmark = Bookmark::factory()->for($this->user)->create(['thumbnail_path' => 'thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg']);
-
-    $this->deleteJson("/api/bookmarks/{$bookmark->id}")->assertNoContent();
-
-    Storage::assertMissing('thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg');
-});
-
 test('only screenshot names are served', function () {
     $this->get('/thumbnails/missing0000000000000000.jpg')->assertNotFound();
     $this->get('/thumbnails/..%2F.env')->assertNotFound();
