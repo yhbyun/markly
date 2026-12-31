@@ -1,3 +1,5 @@
+import { echo, echoIsConfigured } from '@laravel/echo-react';
+
 /** 'none' = legacy bookmark (thumbnail from og:image, if any); otherwise the server screenshot state. */
 export type ThumbnailStatus = 'none' | 'pending' | 'ready' | 'failed';
 
@@ -239,6 +241,9 @@ export async function request<T>(method: Method, path: string, body?: unknown): 
         headers['Content-Type'] = 'application/json';
         const xsrf = readCookie('XSRF-TOKEN');
         if (xsrf) headers['X-XSRF-TOKEN'] = xsrf;
+        // The server leaves this tab out when it broadcasts the change to the user's other tabs.
+        const socket = echoIsConfigured() ? echo().socketId() : undefined;
+        if (socket) headers['X-Socket-ID'] = socket;
         init.body = JSON.stringify(body ?? {});
     }
 

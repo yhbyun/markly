@@ -8,6 +8,7 @@ import { BookmarkCard, BookmarkCardSkeleton } from '../components/BookmarkCard';
 import { AskPanel } from '../components/AskPanel';
 import { BookmarkForm, type BookmarkFormValues } from '../components/BookmarkForm';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { LiveUpdates } from '../components/LiveUpdates';
 import { Logo } from '../components/Logo';
 import { McpTokensDialog } from '../components/McpTokensDialog';
 import { Modal } from '../components/Modal';
@@ -282,6 +283,37 @@ export default function Dashboard() {
         setTotal((t) => Math.max(0, t - 1));
     };
 
+    /** Unfiltered, the list is every bookmark, newest first, so a new one goes on top. */
+    const unfiltered = !q && !tag && !favoriteOnly;
+
+    /** Another tab added or edited this bookmark: fetch it and show the new state. */
+    const syncSaved = async (id: number) => {
+        const version = versionOf(id);
+        void loadTags();
+        try {
+            const fresh = await api.getBookmark(id);
+            // Something newer about it arrived while the request was in flight.
+            if (versionOf(id) !== version) return;
+            if (itemsRef.current.some((b) => b.id === id)) {
+                replaceItem(fresh);
+            } else if (unfiltered) {
+                bumpVersion(id);
+                setItems((prev) => [fresh, ...prev.filter((b) => b.id !== id)]);
+                setTotal((t) => t + 1);
+            }
+        } catch (err) {
+            // Deleted again before we asked.
+            if (err instanceof ApiError && err.status === 404) removeItem(id);
+        }
+    };
+
+    /** Another tab deleted this bookmark. */
+    const syncDeleted = (id: number) => {
+        bumpVersion(id);
+        removeItem(id);
+        void loadTags();
+    };
+
     const toggleFavorite = async (bookmark: Bookmark) => {
         const id = bookmark.id;
         const previous = bookmark.isFavorite;
@@ -423,6 +455,7 @@ export default function Dashboard() {
 
     return (
         <div className="min-h-dvh pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-12">
+            <LiveUpdates userId={user.id} onSaved={(id) => void syncSaved(id)} onDeleted={syncDeleted} />
             <header className="sticky top-0 z-30 border-b border-zinc-200/70 bg-white/80 pt-[env(safe-area-inset-top)] backdrop-blur-md dark:border-zinc-800/70 dark:bg-zinc-950/80">
                 <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6">
                     <Logo />

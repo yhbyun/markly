@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Events\BookmarkDeleted;
 use App\Events\BookmarkPageChanged;
+use App\Events\BookmarkSaved;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Bookmarks\StoreBookmarkRequest;
 use App\Http\Requests\Bookmarks\UpdateBookmarkRequest;
@@ -82,6 +83,7 @@ class BookmarkController extends Controller
             ]);
             $this->syncTags($user, $bookmark, $data['tags'] ?? []);
             BookmarkPageChanged::dispatch($bookmark);
+            broadcast(new BookmarkSaved($bookmark->id, $user->id))->toOthers();
 
             return $bookmark;
         });
@@ -111,6 +113,7 @@ class BookmarkController extends Controller
                 ])->save();
                 BookmarkPageChanged::dispatch($bookmark);
             }
+            broadcast(new BookmarkSaved($bookmark->id, $bookmark->user_id))->toOthers();
         });
 
         return new BookmarkResource($bookmark->load('tags'));
@@ -123,7 +126,8 @@ class BookmarkController extends Controller
         DB::transaction(function () use ($request, $bookmark) {
             $bookmark->delete();
             $this->deleteUnusedTags($request->user());
-            BookmarkDeleted::dispatch($bookmark->id, $bookmark->user_id, $bookmark->thumbnail_path);
+            // toOthers: the tab that deleted it has already taken the card away.
+            broadcast(new BookmarkDeleted($bookmark->id, $bookmark->user_id, $bookmark->thumbnail_path))->toOthers();
         });
 
         return response()->noContent();
@@ -157,6 +161,7 @@ class BookmarkController extends Controller
         Gate::authorize('manage', $bookmark);
 
         $bookmark->forceFill(['suggested_tags' => null])->save();
+        broadcast(new BookmarkSaved($bookmark->id, $bookmark->user_id))->toOthers();
 
         return new BookmarkResource($bookmark->load('tags'));
     }
@@ -166,6 +171,7 @@ class BookmarkController extends Controller
         Gate::authorize('manage', $bookmark);
 
         $bookmark->update(['is_favorite' => ! $bookmark->is_favorite]);
+        broadcast(new BookmarkSaved($bookmark->id, $bookmark->user_id))->toOthers();
 
         return new BookmarkResource($bookmark->load('tags'));
     }

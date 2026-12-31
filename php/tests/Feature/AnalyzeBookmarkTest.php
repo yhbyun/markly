@@ -130,7 +130,7 @@ test('a changed url clears the old results and queues a new analysis', function 
     $this->bookmark->forceFill(['summary' => '예전 요약', 'summarized_at' => now(), 'suggested_tags' => ['old']])->save();
 
     $this->patchJson("/api/bookmarks/{$this->bookmark->id}", ['title' => 'Renamed']);
-    Queue::assertNothingPushed();
+    Queue::assertNotPushed(AnalyzeBookmark::class);
 
     $this->patchJson("/api/bookmarks/{$this->bookmark->id}", ['url' => 'https://example.org/other'])
         ->assertOk()

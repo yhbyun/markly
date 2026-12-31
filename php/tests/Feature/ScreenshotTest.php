@@ -32,7 +32,7 @@ test('only a changed url queues a new screenshot', function () {
     $bookmark = Bookmark::factory()->for($this->user)->create(['url' => 'https://example.com/a']);
 
     $this->patchJson("/api/bookmarks/{$bookmark->id}", ['title' => 'Renamed']);
-    Queue::assertNothingPushed();
+    Queue::assertNotPushed(CaptureScreenshot::class);
 
     $this->patchJson("/api/bookmarks/{$bookmark->id}", ['url' => 'https://example.com/b'])
         ->assertJsonPath('thumbnailStatus', 'pending');
