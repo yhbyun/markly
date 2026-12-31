@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/broadcast"
 	"go.laravel.com/db"
 	"go.laravel.com/event"
 	"go.laravel.com/model"
@@ -190,8 +191,12 @@ func Store(r *web.Request) *web.Response {
 		if err := syncTags(ctx, user.ID, &bookmark, tags); err != nil {
 			return err
 		}
+		if err := event.Dispatch(ctx, events.BookmarkPageChanged{Bookmark: bookmark}); err != nil {
+			return err
+		}
 
-		return event.Dispatch(ctx, events.BookmarkPageChanged{Bookmark: bookmark})
+		// ToOthers: the tab that sent the request already shows the change.
+		return event.Dispatch(broadcast.ToOthers(ctx), events.BookmarkSaved{BookmarkID: bookmark.ID, UserID: user.ID})
 	})
 	if err != nil {
 		return web.Fail(err)
@@ -242,11 +247,12 @@ func Update(r *web.Request) *web.Response {
 			if err := model.Update(ctx, &bookmark, db.Values{"summary": nil, "summarized_at": nil, "suggested_tags": nil, "ai_status": "none"}); err != nil {
 				return err
 			}
-
-			return event.Dispatch(ctx, events.BookmarkPageChanged{Bookmark: bookmark})
+			if err := event.Dispatch(ctx, events.BookmarkPageChanged{Bookmark: bookmark}); err != nil {
+				return err
+			}
 		}
 
-		return nil
+		return event.Dispatch(broadcast.ToOthers(ctx), events.BookmarkSaved{BookmarkID: bookmark.ID, UserID: bookmark.UserID})
 	})
 	if err != nil {
 		return web.Fail(err)
@@ -270,7 +276,8 @@ func Destroy(r *web.Request) *web.Response {
 			return err
 		}
 
-		return event.Dispatch(ctx, events.BookmarkDeleted{
+		// ToOthers: the tab that deleted it has already taken the card away.
+		return event.Dispatch(broadcast.ToOthers(ctx), events.BookmarkDeleted{
 			BookmarkID: bookmark.ID, UserID: bookmark.UserID, ThumbnailPath: bookmark.ThumbnailPath,
 		})
 	})

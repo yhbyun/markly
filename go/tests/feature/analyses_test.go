@@ -171,7 +171,7 @@ func TestAChangedURLClearsTheOldResultsAndQueuesANewAnalysis(t *testing.T) {
 	path := fmt.Sprintf("/api/bookmarks/%d", bookmark.ID)
 
 	client.PatchJSON(path, map[string]any{"title": "Renamed"}).AssertOK()
-	queued.AssertNothingPushed()
+	queued.AssertNotPushed[jobs.AnalyzeBookmark]()
 
 	client.PatchJSON(path, map[string]any{"url": "https://example.org/other"}).
 		AssertOK().

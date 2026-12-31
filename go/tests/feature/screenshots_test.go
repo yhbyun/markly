@@ -56,7 +56,7 @@ func TestOnlyAChangedURLQueuesANewScreenshot(t *testing.T) {
 	path := fmt.Sprintf("/api/bookmarks/%d", bookmark.ID)
 
 	client.PatchJSON(path, map[string]any{"title": "Renamed"}).AssertOK()
-	queued.AssertNothingPushed()
+	queued.AssertNotPushed[jobs.CaptureScreenshot]()
 
 	client.PatchJSON(path, map[string]any{"url": "https://example.com/b"}).AssertJSONPath("thumbnailStatus", "pending")
 	queued.AssertPushed(func(job queuetest.Job[jobs.CaptureScreenshot]) bool {

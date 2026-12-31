@@ -5,11 +5,14 @@ import (
 	"net/http"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/broadcast"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
 	"app/actions"
+	"app/events"
 	"app/models"
 	"app/support/aibudget"
 )
@@ -38,6 +41,9 @@ func DestroySuggestions(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if err := model.Update(r, &bookmark, db.Values{"suggested_tags": nil}); err != nil {
+		return web.Fail(err)
+	}
+	if err := event.Dispatch(broadcast.ToOthers(r), events.BookmarkSaved{BookmarkID: bookmark.ID, UserID: bookmark.UserID}); err != nil {
 		return web.Fail(err)
 	}
 

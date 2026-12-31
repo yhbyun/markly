@@ -2,10 +2,13 @@ package favorites
 
 import (
 	"go.laravel.com/auth"
+	"go.laravel.com/broadcast"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/events"
 	"app/models"
 )
 
@@ -20,6 +23,9 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	if err := model.Update(r, &bookmark, db.Values{"is_favorite": !bookmark.IsFavorite}); err != nil {
+		return web.Fail(err)
+	}
+	if err := event.Dispatch(broadcast.ToOthers(r), events.BookmarkSaved{BookmarkID: bookmark.ID, UserID: bookmark.UserID}); err != nil {
 		return web.Fail(err)
 	}
 

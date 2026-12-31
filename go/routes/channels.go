@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"strconv"
+
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
@@ -8,7 +10,8 @@ import (
 )
 
 func Channels(channel *routing.Channels) {
-	channel.Private("example-channel", func(_ *web.Request, _ *models.User) (bool, error) {
-		return true, nil
+	// Each user's dashboard tabs listen here for changes made in their other tabs.
+	channel.Private("users.{id}", func(r *web.Request, user *models.User) (bool, error) {
+		return strconv.FormatInt(user.ID, 10) == r.PathValue("id"), nil
 	})
 }
