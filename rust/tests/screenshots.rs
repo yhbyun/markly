@@ -50,7 +50,7 @@ async fn only_a_changed_url_queues_a_new_screenshot(app: Application) -> laravel
 
     app.patch(&path).acting_as(&user).json(json!({ "title": "Renamed" })).await.assert_ok();
     app.patch(&path).acting_as(&user).json(json!({ "url": "https://example.com/a" })).await.assert_ok();
-    queue.assert_nothing_pushed();
+    queue.assert_not_pushed::<CaptureScreenshot>();
 
     app.patch(&path)
         .acting_as(&user)

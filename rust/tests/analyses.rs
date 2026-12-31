@@ -150,7 +150,7 @@ async fn a_changed_url_clears_the_old_results_and_queues_a_new_analysis(app: App
     let path = format!("/api/bookmarks/{}", bookmark.id);
 
     app.patch(&path).acting_as(&user).json(json!({ "title": "Renamed" })).await.assert_ok();
-    queue.assert_nothing_pushed();
+    queue.assert_not_pushed::<AnalyzeBookmark>();
 
     app.patch(&path)
         .acting_as(&user)

@@ -1,6 +1,8 @@
+use laravel::broadcast;
 use laravel::model::update;
 use laravel::prelude::*;
 
+use crate::events::BookmarkSaved;
 use crate::http::handlers::bookmarks;
 use crate::models::{Bookmark, BookmarkPolicy, BookmarkResource, User};
 use crate::support::ai_budget;
@@ -21,6 +23,9 @@ pub async fn destroy_suggestions(user: Authenticated<User>, mut bookmark: Bookma
     user.authorize(BookmarkPolicy::manage, &bookmark).await?;
 
     update!(bookmark { suggested_tags: None::<Vec<String>> }).await?;
+    broadcast::event(BookmarkSaved { bookmark_id: bookmark.id, user_id: bookmark.user_id })
+        .to_others()
+        .await?;
 
     Ok(Json(bookmarks::resource(bookmark.id).await?))
 }

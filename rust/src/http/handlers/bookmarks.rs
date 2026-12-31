@@ -1,3 +1,4 @@
+use laravel::broadcast;
 use laravel::db;
 use laravel::http::{Created, NoContent};
 use laravel::model::{create, update};
@@ -6,7 +7,7 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 use laravel::validation::{InvalidInput, Sometimes};
 
-use crate::events::{BookmarkDeleted, BookmarkPageChanged};
+use crate::events::{BookmarkDeleted, BookmarkPageChanged, BookmarkSaved};
 use crate::models::{Bookmark, BookmarkPolicy, BookmarkResource, Tag, User};
 use crate::support::fetch::Fetcher;
 use crate::support::page_meta;
@@ -181,6 +182,8 @@ pub async fn store(
         sync_tags(&user, &bookmark, &tags).await?;
         let id = bookmark.id;
         BookmarkPageChanged { bookmark }.dispatch().await?;
+        // to_others: the tab that sent the request already shows the change.
+        broadcast::event(BookmarkSaved { bookmark_id: id, user_id: user.id }).to_others().await?;
 
         Ok(id)
     })
@@ -221,8 +224,9 @@ pub async fn update(
             .await?;
             BookmarkPageChanged { bookmark: bookmark.clone() }.dispatch().await?;
         }
-
-        Ok(())
+        broadcast::event(BookmarkSaved { bookmark_id: bookmark.id, user_id: bookmark.user_id })
+            .to_others()
+            .await
     })
     .await?;
 
@@ -241,7 +245,8 @@ pub async fn destroy(user: Authenticated<User>, bookmark: Bookmark) -> laravel::
     db::transaction(async |_tx| {
         bookmark.delete().await?;
         delete_unused_tags(&user).await?;
-        deleted.dispatch().await
+        // to_others: the tab that deleted it has already taken the card away.
+        broadcast::event(deleted).to_others().await
     })
     .await?;
 
