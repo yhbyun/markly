@@ -29,7 +29,7 @@ services:
 
   queue:
     <<: *app
-    command: ["php", "artisan", "queue:work", "--tries=1", "--max-time=3600"]
+    command: ["php", "artisan", "queue:work", "--queue=broadcasts,default", "--tries=1", "--max-time=3600"]
     depends_on: [web]
 
   scheduler:

@@ -24,6 +24,12 @@ class BookmarkDeleted implements ShouldBroadcast, ShouldDispatchAfterCommit
         return new PrivateChannel("users.{$this->userId}");
     }
 
+    /** Its own queue, which the worker empties first; see BookmarkSaved. */
+    public function broadcastQueue(): string
+    {
+        return 'broadcasts';
+    }
+
     public function broadcastAs(): string
     {
         return 'BookmarkDeleted';

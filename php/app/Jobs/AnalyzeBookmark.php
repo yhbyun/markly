@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Ai\Agents\BookmarkSummarizer;
 use App\Ai\Agents\TagSuggester;
+use App\Events\BookmarkProcessed;
 use App\Models\Bookmark;
 use App\Services\PageText;
 use App\Support\AiBudget;
@@ -97,12 +98,18 @@ class AnalyzeBookmark implements ShouldQueue
 
         // Check again inside the transaction: the URL may have changed while the models ran.
         DB::transaction(function () use ($summary, $suggested) {
-            $this->current(lock: true)?->forceFill([
+            $bookmark = $this->current(lock: true);
+            if (! $bookmark) {
+                return;
+            }
+            $bookmark->forceFill([
                 'summary' => $summary,
                 'summarized_at' => now(),
                 'suggested_tags' => $suggested,
                 'ai_status' => 'ready',
             ])->save();
+            // Held until the transaction commits, so a tab that fetches the bookmark sees the summary.
+            BookmarkProcessed::dispatch($bookmark->id, $bookmark->user_id);
         });
     }
 
@@ -121,6 +128,11 @@ class AnalyzeBookmark implements ShouldQueue
 
     private function markFailed(): void
     {
-        $this->current()?->forceFill(['ai_status' => 'failed'])->save();
+        $bookmark = $this->current();
+        if (! $bookmark) {
+            return;
+        }
+        $bookmark->forceFill(['ai_status' => 'failed'])->save();
+        BookmarkProcessed::dispatch($bookmark->id, $bookmark->user_id);
     }
 }

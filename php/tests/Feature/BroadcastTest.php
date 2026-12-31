@@ -138,11 +138,13 @@ test('a rolled back save broadcasts nothing', function () {
     Queue::assertNotPushed(BroadcastEvent::class);
 });
 
-test('the broadcast goes out from the queue', function () {
+test('the broadcast goes out from a queue of its own', function () {
     Queue::fake();
     $this->actingAs($this->user);
 
-    $this->postJson('/api/bookmarks', ['url' => 'https://example.com/a', 'title' => 'A'])->assertCreated();
+    $id = $this->postJson('/api/bookmarks', ['url' => 'https://example.com/a', 'title' => 'A'])->assertCreated()->json('id');
+    $this->deleteJson("/api/bookmarks/{$id}")->assertNoContent();
 
-    Queue::assertPushed(BroadcastEvent::class, fn (BroadcastEvent $job) => $job->event instanceof BookmarkSaved);
+    Queue::assertPushedOn('broadcasts', BroadcastEvent::class, fn (BroadcastEvent $job) => $job->event instanceof BookmarkSaved);
+    Queue::assertPushedOn('broadcasts', BroadcastEvent::class, fn (BroadcastEvent $job) => $job->event instanceof BookmarkDeleted);
 });

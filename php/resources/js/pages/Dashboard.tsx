@@ -19,11 +19,6 @@ import { buildShareLink } from '../lib/url';
 import { useDebouncedValue } from '../lib/useDebouncedValue';
 
 const PAGE_SIZE = 24;
-/** How often bookmarks with a pending screenshot are re-fetched. */
-export const THUMBNAIL_POLL_MS = 3000;
-/** Poll interval after THUMBNAIL_FAST_TICKS polls without every screenshot settling. */
-export const THUMBNAIL_SLOW_POLL_MS = 10_000;
-const THUMBNAIL_FAST_TICKS = 20;
 
 type FormState = { mode: 'create' } | { mode: 'edit'; bookmark: Bookmark } | null;
 type ConfirmState = { kind: 'delete'; bookmark: Bookmark } | { kind: 'share'; bookmark: Bookmark } | null;
@@ -68,11 +63,15 @@ export default function Dashboard() {
     const [formBusy, setFormBusy] = useState(false);
     const [mcpOpen, setMcpOpen] = useState(false);
     const requestId = useRef(0);
+    /** Counts BookmarkProcessed events; processedAt holds the count when each bookmark last had one. */
+    const processedSeq = useRef(0);
+    const processedAt = useRef(new Map<number, number>());
     /** Latest favorite request per bookmark id; older responses are ignored. */
     const favoriteSeq = useRef(new Map<number, number>());
 
     const loadFirstPage = useCallback(async () => {
         const id = ++requestId.current;
+        const since = processedSeq.current;
         setStatus('loading');
         try {
             const res = await api.listBookmarks({
@@ -87,6 +86,7 @@ export default function Dashboard() {
             setNextCursor(res.nextCursor);
             setAutoLoadPaused(false);
             setStatus('ready');
+            refreshProcessedSince(since, res.items);
         } catch {
             if (id === requestId.current) setStatus('error');
         }
@@ -111,6 +111,7 @@ export default function Dashboard() {
     const loadMore = async () => {
         if (!nextCursor) return;
         const id = requestId.current;
+        const since = processedSeq.current;
         setLoadingMore(true);
         try {
             const res = await api.listBookmarks({
@@ -128,6 +129,7 @@ export default function Dashboard() {
             });
             setTotal(res.total);
             setNextCursor(res.nextCursor);
+            refreshProcessedSince(since, res.items);
         } catch (err) {
             setAutoLoadPaused(true);
             toast.show(errorMessage(err, '더 불러오지 못했어요.'), 'error');
@@ -156,7 +158,7 @@ export default function Dashboard() {
 
     /**
      * Per-bookmark version, bumped whenever we learn newer state for it (edit, retry, replace).
-     * A poll response that started before a bump is stale and is dropped.
+     * A fetch that started before a bump is stale and its response is dropped.
      */
     const thumbVersion = useRef(new Map<number, number>());
     const versionOf = (id: number) => thumbVersion.current.get(id) ?? 0;
@@ -183,53 +185,47 @@ export default function Dashboard() {
         );
     }, []);
 
-    const pendingIds = items
-        .filter((b) => b.thumbnailStatus === 'pending' || b.aiStatus === 'pending')
-        .map((b) => b.id)
-        .join(',');
+    /** Fetch a bookmark again and take the fields the queue workers fill in. */
+    const refreshProcessed = async (id: number) => {
+        const version = versionOf(id);
+        try {
+            const fresh = await api.getBookmark(id);
+            if (versionOf(id) === version) mergeThumbnails([fresh]);
+        } catch (err) {
+            // Deleted elsewhere: drop it from the list.
+            if (versionOf(id) === version && err instanceof ApiError && err.status === 404) removeItem(id);
+        }
+    };
 
-    // While any loaded bookmark's screenshot or AI analysis is pending, re-fetch those bookmarks every few seconds.
-    useEffect(() => {
-        if (!pendingIds) return;
-        const ids = pendingIds.split(',').map(Number);
-        let cancelled = false;
-        let timer: number | undefined;
-        let ticks = 0;
-        const tick = async () => {
-            // Each response is applied as soon as it arrives; a slow one does not hold up the others.
-            await Promise.all(
-                ids.map(async (id) => {
-                    const version = versionOf(id);
-                    try {
-                        const fresh = await api.getBookmark(id);
-                        if (!cancelled && versionOf(id) === version) mergeThumbnails([fresh]);
-                    } catch (err) {
-                        // Deleted elsewhere: drop it from the list.
-                        if (!cancelled && versionOf(id) === version && err instanceof ApiError && err.status === 404)
-                            removeItem(id);
-                    }
-                }),
-            );
-            if (cancelled) return;
-            ticks++;
-            timer = window.setTimeout(
-                () => void tick(),
-                ticks >= THUMBNAIL_FAST_TICKS ? THUMBNAIL_SLOW_POLL_MS : THUMBNAIL_POLL_MS,
-            );
-        };
-        timer = window.setTimeout(() => void tick(), THUMBNAIL_POLL_MS);
-        return () => {
-            cancelled = true;
-            window.clearTimeout(timer);
-        };
-        // versionOf/removeItem only touch refs and state setters, so they are not dependencies.
-    }, [pendingIds, mergeThumbnails]);
+    /** A worker finished this bookmark's screenshot or analysis. */
+    const syncProcessed = (id: number) => {
+        processedAt.current.set(id, ++processedSeq.current);
+        if (itemsRef.current.some((b) => b.id === id)) void refreshProcessed(id);
+    };
+
+    /**
+     * A page of the list was requested before some workers finished and arrived after: those
+     * bookmarks came back still pending, and their event was handled before they were in the list.
+     */
+    const refreshProcessedSince = (since: number, loaded: Bookmark[]) => {
+        for (const b of loaded) {
+            if ((processedAt.current.get(b.id) ?? 0) > since) void refreshProcessed(b.id);
+        }
+    };
+
+    /** Events broadcast while the socket was down are gone: ask about everything still pending. */
+    const syncAfterReconnect = () => {
+        for (const b of itemsRef.current) {
+            if (b.thumbnailStatus === 'pending' || b.aiStatus === 'pending') void refreshProcessed(b.id);
+        }
+        void loadTags();
+    };
 
     const retryScreenshot = async (id: number) => {
         bumpVersion(id);
         try {
             const queued = await api.retryScreenshot(id);
-            // A poll that started while the request was in flight predates this answer.
+            // A fetch that started while the request was in flight predates this answer.
             bumpVersion(id);
             mergeThumbnails([queued]);
         } catch (err) {
@@ -455,7 +451,13 @@ export default function Dashboard() {
 
     return (
         <div className="min-h-dvh pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-12">
-            <LiveUpdates userId={user.id} onSaved={(id) => void syncSaved(id)} onDeleted={syncDeleted} />
+            <LiveUpdates
+                userId={user.id}
+                onSaved={(id) => void syncSaved(id)}
+                onDeleted={syncDeleted}
+                onProcessed={syncProcessed}
+                onReconnected={syncAfterReconnect}
+            />
             <header className="sticky top-0 z-30 border-b border-zinc-200/70 bg-white/80 pt-[env(safe-area-inset-top)] backdrop-blur-md dark:border-zinc-800/70 dark:bg-zinc-950/80">
                 <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6">
                     <Logo />

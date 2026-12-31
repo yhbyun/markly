@@ -139,6 +139,7 @@ class BookmarkController extends Controller
         Gate::authorize('manage', $bookmark);
 
         $bookmark->queueScreenshot();
+        broadcast(new BookmarkSaved($bookmark->id, $bookmark->user_id))->toOthers();
 
         return new BookmarkResource($bookmark->load('tags'));
     }
@@ -151,6 +152,7 @@ class BookmarkController extends Controller
         if (! $bookmark->queueAnalysis()) {
             return response()->json(['message' => AiBudget::MESSAGE], 429);
         }
+        broadcast(new BookmarkSaved($bookmark->id, $bookmark->user_id))->toOthers();
 
         return (new BookmarkResource($bookmark->load('tags')))->response()->setStatusCode(202);
     }

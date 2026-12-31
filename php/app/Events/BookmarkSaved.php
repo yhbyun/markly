@@ -26,6 +26,15 @@ class BookmarkSaved implements ShouldBroadcast, ShouldDispatchAfterCommit
         return new PrivateChannel("users.{$this->userId}");
     }
 
+    /**
+     * Its own queue, which the worker empties first: on the default queue the broadcast would
+     * wait behind the screenshot and analysis jobs that the same save queued.
+     */
+    public function broadcastQueue(): string
+    {
+        return 'broadcasts';
+    }
+
     /** The class name without its namespace, as the Rust and Go apps send it. */
     public function broadcastAs(): string
     {

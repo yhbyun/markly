@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Foundation\DevCommands;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\RateLimiter;
@@ -28,6 +29,10 @@ class AppServiceProvider extends ServiceProvider
     {
         // The frontend reads a bookmark at the top level, not under "data".
         JsonResource::withoutWrapping();
+
+        // `composer dev` runs a worker for the default queue only. Broadcasts have a queue of
+        // their own, listed first so they never wait behind a screenshot or an analysis.
+        DevCommands::artisan('queue:listen --queue=broadcasts,default --tries=1 --timeout=0', 'queue');
 
         // Pages show errors with the shared frontend's Error page, with the asset version and
         // shared props a normal page gets. Local 500s keep Laravel's debug page; JSON stays JSON.

@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Events\BookmarkProcessed;
 use App\Models\Bookmark;
 use App\Services\Screenshots\ScreenshotFailed;
 use App\Services\Screenshots\ScreenshotTaker;
@@ -55,6 +56,7 @@ class CaptureScreenshot implements ShouldQueue
             }
             $previous = $bookmark->thumbnail_path;
             $bookmark->forceFill(['thumbnail_path' => $path, 'thumbnail_status' => 'ready'])->save();
+            BookmarkProcessed::dispatch($bookmark->id, $bookmark->user_id);
 
             return $previous;
         });
@@ -83,6 +85,7 @@ class CaptureScreenshot implements ShouldQueue
         }
         $previous = $bookmark->thumbnail_path;
         $bookmark->forceFill(['thumbnail_path' => null, 'thumbnail_status' => 'failed'])->save();
+        BookmarkProcessed::dispatch($bookmark->id, $bookmark->user_id);
         if ($previous) {
             Storage::delete($previous);
         }
