@@ -1,15 +1,15 @@
-use laravel::ai::{Agent, Event as AiEvent, Participant};
+use laravel::ai::{Agent, Participant};
 use laravel::http::header::{ACCEPT, HeaderMap};
-use laravel::http::sse::{Event, EventStream};
+use laravel::http::sse::{Event, EventStream, Sender};
 use laravel::http::{IntoResponse, Response};
 use laravel::prelude::*;
-use laravel::stream::StreamExt;
 use serde::Serialize;
 use serde_json::json;
 
 use crate::ai::BookmarkAssistant;
-use crate::models::{Bookmark, User};
-use crate::support::ai_budget;
+use crate::jobs::AnswerQuestion;
+use crate::models::User;
+use crate::support::{ai_budget, answers};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -21,23 +21,13 @@ pub struct Question {
     conversation_id: Option<String>,
 }
 
-/// A bookmark the answer cites.
-#[derive(Debug, Serialize)]
-pub struct Source {
-    pub id: u64,
-    pub title: String,
-    pub url: String,
-}
-
 #[derive(Serialize)]
 pub struct Answer {
     answer: String,
-    sources: Vec<Source>,
+    sources: Vec<answers::Source>,
     conversation_id: Option<String>,
 }
 
-const FAILED: &str = "AI가 답하지 못했습니다. 잠시 후 다시 시도해주세요";
-const EMPTY: &str = "AI가 답을 마무리하지 못했습니다. 질문을 바꿔 다시 시도해주세요";
 const MISSING: &str = "대화를 찾을 수 없습니다. 새 대화로 다시 물어봐주세요";
 
 /// Answers a question from the signed-in user's own bookmarks. The agent carries the user's id,
@@ -78,16 +68,49 @@ pub async fn store(
         }
         Err(error) => {
             tracing::error!(%error, "ask failed");
-            laravel::abort!(502, FAILED);
+            laravel::abort!(502, answers::FAILED);
         }
     };
     if answer.is_empty() {
         // The model can end on a tool call or an empty turn; there is nothing to show.
-        laravel::abort!(502, EMPTY);
+        laravel::abort!(502, answers::EMPTY);
     }
 
-    let sources = sources(user.id, &answer).await?;
+    let sources = answers::sources(user.id, &answer).await?;
     Ok(Json(Answer { answer, sources, conversation_id }).into_response())
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct QueuedQuestion {
+    #[validate(required, max_length(500))]
+    question: String,
+    #[validate(uuid)]
+    conversation_id: Option<String>,
+    /// Picked by the page, which listens for it on the user's channel before it posts.
+    #[validate(required, uuid)]
+    ask_id: String,
+}
+
+/// Queues the question for a worker and answers 202 right away. The worker sends the answer to
+/// the user's private channel as "AskUpdate" messages tagged with `ask_id`; see [`AnswerQuestion`].
+/// The budget and the conversation's owner are checked here, while the page can still get a status.
+pub async fn queue(Authenticated(user): Authenticated<User>, Valid(form): Valid<QueuedQuestion>) -> laravel::Result<Response> {
+    if ai_budget::exceeded(user.id).await? {
+        laravel::abort!(429, ai_budget::MESSAGE);
+    }
+    if let Some(id) = &form.conversation_id
+        && !owns_conversation(&user, id).await?
+    {
+        laravel::abort!(404, MISSING);
+    }
+
+    let ask_id = form.ask_id.clone();
+    AnswerQuestion { user_id: user.id, question: form.question, conversation_id: form.conversation_id, ask_id: form.ask_id }
+        .dispatch()
+        .await?;
+
+    Ok((StatusCode::ACCEPTED, Json(json!({ "ask_id": ask_id }))).into_response())
 }
 
 #[derive(laravel::db::FromRow)]
@@ -109,86 +132,20 @@ async fn owns_conversation(user: &User, id: &str) -> laravel::Result<bool> {
     Ok(row.is_some())
 }
 
-/// Server-sent events: "tool" when the assistant starts a search, "delta" for each piece of
-/// text, then "done" with the whole answer, its sources and the conversation id, or "error".
-/// Text written before a tool call is thrown away, like the page does on a "tool" event, so the
-/// answer is what the model wrote after its last search.
+/// Server-sent events with the steps [`answers::stream`] produces.
 fn stream(user: User, form: Question) -> EventStream {
-    let user_id = user.id;
-    let mut events = (BookmarkAssistant { user_id })
-        .for_user(&user)
-        .conversation(form.conversation_id)
-        .prompt(form.question)
-        .stream();
-
     EventStream::channel(async move |sse| {
-        let mut answer = String::new();
-        let mut conversation_id = None;
-        while let Some(event) = events.next().await {
-            match event {
-                Ok(AiEvent::TextDelta { delta, .. }) => {
-                    answer.push_str(&delta);
-                    sse.send(Event::new("delta", Json(json!({ "text": delta })))).await?;
-                }
-                Ok(AiEvent::ToolCall(call)) => {
-                    answer.clear();
-                    sse.send(Event::new("tool", Json(json!({ "name": call.name })))).await?;
-                }
-                Ok(AiEvent::Finished(response)) => {
-                    // The answer is already on the screen; a lost usage row is only logged.
-                    if let Err(error) = ai_budget::record(user_id, "ask", &response.usage, &response.model).await {
-                        tracing::error!(%error, "ask usage not saved");
-                    }
-                    conversation_id = response.conversation_id;
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::error!(%error, "ask stream failed");
-                    sse.send(Event::new("error", Json(json!({ "message": FAILED })))).await?;
-                    return Ok(());
-                }
-            }
-        }
-
-        let answer = answer.trim().to_owned();
-        if answer.is_empty() {
-            sse.send(Event::new("error", Json(json!({ "message": EMPTY })))).await?;
-            return Ok(());
-        }
-        let sources = sources(user_id, &answer).await?;
-        sse.send(Event::new("done", Json(json!({ "answer": answer, "sources": sources, "conversation_id": conversation_id })))).await?;
-        Ok(())
+        answers::stream(&user, form.question, form.conversation_id, &mut Sse(sse)).await
     })
     .without_end_event()
 }
 
-/// The bookmarks the answer cites as `[#id]`, in the order it cites them. Ids are looked up among
-/// the user's own bookmarks again, so an id the model made up turns into nothing.
-pub async fn sources(user_id: u64, answer: &str) -> laravel::Result<Vec<Source>> {
-    let mut ids: Vec<u64> = Vec::new();
-    for part in answer.split("[#").skip(1) {
-        if let Some((digits, _)) = part.split_once(']')
-            && let Ok(id) = digits.parse::<u64>()
-            && !ids.contains(&id)
-        {
-            ids.push(id);
-        }
-    }
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
+struct Sse(Sender);
 
-    let found = Bookmark::query()
-        .filter(Bookmark::user_id.eq(user_id))
-        .filter(Bookmark::id.is_in(ids.clone()))
-        .get()
-        .await?;
-
-    Ok(ids
-        .into_iter()
-        .filter_map(|id| found.iter().find(|b| b.id == id))
-        .map(|b| Source { id: b.id, title: b.title.clone(), url: b.url.clone() })
-        .collect())
+impl answers::Steps for Sse {
+    async fn step(&mut self, kind: &'static str, data: serde_json::Value) -> laravel::Result<()> {
+        self.0.send(Event::new(kind, Json(data))).await
+    }
 }
 
 /// The tokens the signed-in user spent in the last 24 hours, and the limit.

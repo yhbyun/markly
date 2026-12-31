@@ -28,7 +28,7 @@ services:
 
   queue:
     <<: *app
-    command: ["./app", "queue:work", "--queue=broadcasts,default"]
+    command: ["./app", "queue:work", "--queue=broadcasts,asks,default"]
     depends_on: [web]
 
   scheduler:

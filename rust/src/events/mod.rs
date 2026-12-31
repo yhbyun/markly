@@ -51,7 +51,7 @@ pub struct BookmarkProcessed {
     pub user_id: u64,
 }
 
-/// The queue broadcasts go on. Run the worker with `--queue=broadcasts,default`.
+/// The queue broadcasts go on. Run the worker with `--queue=broadcasts,asks,default`.
 pub const BROADCASTS_QUEUE: &str = "broadcasts";
 
 /// Starts a broadcast whose delivery job goes on its own queue, which the worker empties first: on
