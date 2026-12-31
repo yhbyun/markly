@@ -527,7 +527,7 @@ export default function Dashboard() {
                     </div>
                 </div>
 
-                <AskPanel />
+                <AskPanel userId={user.id} />
 
                 {(tags.length > 0 || tag) && (
                     <div className="-mx-4 mt-4 sm:-mx-6">

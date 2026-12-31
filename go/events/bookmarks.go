@@ -22,7 +22,7 @@ type BookmarkSaved struct {
 }
 
 func (e BookmarkSaved) BroadcastOn() []broadcast.Channel {
-	return []broadcast.Channel{userChannel(e.UserID)}
+	return []broadcast.Channel{UserChannel(e.UserID)}
 }
 
 func (e BookmarkSaved) BroadcastWith() any {
@@ -44,7 +44,7 @@ type BookmarkDeleted struct {
 }
 
 func (e BookmarkDeleted) BroadcastOn() []broadcast.Channel {
-	return []broadcast.Channel{userChannel(e.UserID)}
+	return []broadcast.Channel{UserChannel(e.UserID)}
 }
 
 // BroadcastWith sends the id only; the file path stays on the server.
@@ -69,7 +69,7 @@ type BookmarkProcessed struct {
 }
 
 func (e BookmarkProcessed) BroadcastOn() []broadcast.Channel {
-	return []broadcast.Channel{userChannel(e.UserID)}
+	return []broadcast.Channel{UserChannel(e.UserID)}
 }
 
 func (e BookmarkProcessed) BroadcastWith() any {
@@ -84,7 +84,7 @@ func (BookmarkProcessed) BroadcastQueue() (connection, queue string) {
 // broadcastsQueue is the queue broadcasts go on. Run the worker with --queue=broadcasts,default.
 const broadcastsQueue = "broadcasts"
 
-// userChannel is the private channel each user's dashboard tabs listen on.
-func userChannel(userID int64) broadcast.Channel {
+// UserChannel is the private channel each user's dashboard tabs listen on.
+func UserChannel(userID int64) broadcast.Channel {
 	return broadcast.Private(fmt.Sprintf("users.%d", userID))
 }

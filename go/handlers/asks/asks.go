@@ -5,21 +5,18 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"regexp"
-	"slices"
-	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"go.laravel.com/ai"
-	"go.laravel.com/model"
+	"go.laravel.com/queue"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/agents"
+	"app/jobs"
 	"app/models"
 	"app/support/aibudget"
+	"app/support/answers"
 )
 
 type Question struct {
@@ -33,13 +30,6 @@ func (f *Question) Rules() validation.Rules {
 		rule.Field(&f.Question, rule.Required, rule.Max(500)),
 		rule.Field(&f.ConversationID, rule.UUID),
 	)
-}
-
-// Source is a bookmark the answer cites.
-type Source struct {
-	ID    int64  `json:"id"`
-	Title string `json:"title"`
-	URL   string `json:"url"`
 }
 
 // Store answers a question. The tools read the user from the request context, so they only
@@ -63,9 +53,7 @@ func Store(r *web.Request) *web.Response {
 		id = ai.ConversationID(*form.ConversationID)
 	}
 
-	ask := agents.BookmarkAssistant.Prompt(form.Question).
-		Conversation(id, ai.OwnerFromContext(r)).
-		ConversationTitle(Title(form.Question))
+	ask := answers.Prompt(r, form.Question, id)
 	if strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
 		// Once the stream starts the status is 200, so the owner is checked before it.
 		if id != "" {
@@ -82,7 +70,7 @@ func Store(r *web.Request) *web.Response {
 	}
 	if err != nil {
 		slog.ErrorContext(r, "ask failed", "error", err)
-		return web.Abortf(http.StatusBadGateway, failedMessage)
+		return web.Abortf(http.StatusBadGateway, answers.FailedMessage)
 	}
 	if err := aibudget.Record(r, user.ID, "ask", res.Usage, res.Model); err != nil {
 		return web.Fail(err)
@@ -92,9 +80,9 @@ func Store(r *web.Request) *web.Response {
 	if answer == "" {
 		// The model can end on a tool call or an empty turn; there is nothing to show.
 		slog.WarnContext(r, "ask got an empty answer", "steps", len(res.Steps))
-		return web.Abortf(http.StatusBadGateway, emptyMessage)
+		return web.Abortf(http.StatusBadGateway, answers.EmptyMessage)
 	}
-	sources, err := Sources(r, user.ID, answer)
+	sources, err := answers.Sources(r, user.ID, answer)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -102,10 +90,49 @@ func Store(r *web.Request) *web.Response {
 	return web.JSON(map[string]any{"answer": answer, "sources": sources, "conversation_id": res.ConversationID})
 }
 
-const (
-	failedMessage = "AI가 답하지 못했습니다. 잠시 후 다시 시도해주세요"
-	emptyMessage  = "AI가 답을 마무리하지 못했습니다. 질문을 바꿔 다시 시도해주세요"
-)
+// QueuedQuestion is a question answered by a queue worker over the user's channel.
+type QueuedQuestion struct {
+	Question
+	// Chosen by the page, which listens for it before it asks.
+	AskID string `json:"ask_id"`
+}
+
+func (f *QueuedQuestion) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Question.Question, rule.Required, rule.Max(500)),
+		rule.Field(&f.ConversationID, rule.UUID),
+		rule.Field(&f.AskID, rule.Required, rule.UUID),
+	)
+}
+
+// Queue checks the question like Store, queues [jobs.AnswerQuestion] and answers 202. The worker
+// broadcasts the same events as [stream] on the user's channel.
+func Queue(r *web.Request) *web.Response {
+	form, err := r.Validate[QueuedQuestion]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	user := models.CurrentUser(r)
+	if over, err := aibudget.Exceeded(r, user.ID); over || err != nil {
+		if err != nil {
+			return web.Fail(err)
+		}
+		return web.Abortf(http.StatusTooManyRequests, aibudget.Message)
+	}
+	var id ai.ConversationID
+	if form.ConversationID != nil {
+		id = ai.ConversationID(*form.ConversationID)
+		if _, err := ai.Conversations().Find(r, id, ai.OwnerFromContext(r)); err != nil {
+			return conversationMissing(err)
+		}
+	}
+
+	if _, err := queue.Dispatch(r, jobs.AnswerQuestion{UserID: user.ID, Question: form.Question.Question, ConversationID: string(id), AskID: form.AskID}); err != nil {
+		return web.Fail(err)
+	}
+
+	return web.JSON(map[string]string{"ask_id": form.AskID}).WithStatus(http.StatusAccepted)
+}
 
 func conversationMissing(err error) *web.Response {
 	if notFound := (*ai.ConversationNotFoundError)(nil); errors.As(err, &notFound) {
@@ -114,104 +141,15 @@ func conversationMissing(err error) *web.Response {
 	return web.Fail(err)
 }
 
-// stream answers with server-sent events: "tool" when the assistant starts a search, "delta"
-// for each piece of text, then "done" with the whole answer, its sources and the conversation
-// id, or "error". Text written before a tool call is thrown away, like the page does on a
-// "tool" event, so the answer is what the model wrote after its last search.
+// stream answers with server-sent events, written while the request is held open; see
+// [answers.Stream] for the events.
 func stream(r *web.Request, ask ai.Pending[string]) *web.Response {
 	return web.EventStream{
 		WithoutEndEvent: true,
 		Stream: func(send func(web.Event) error) error {
-			var answer strings.Builder
-			var conversation ai.ConversationID
-			for ev, err := range ask.Stream(r).Events() {
-				if err != nil {
-					slog.ErrorContext(r, "ask stream failed", "error", err)
-					return send(web.Event{Name: "error", Data: map[string]string{"message": failedMessage}})
-				}
-				var out error
-				switch ev.Kind {
-				case ai.StreamEventTextDelta:
-					answer.WriteString(ev.Delta)
-					out = send(web.Event{Name: "delta", Data: map[string]string{"text": ev.Delta}})
-				case ai.StreamEventToolCall:
-					answer.Reset()
-					name := ev.ToolName
-					if ev.ToolCall != nil {
-						name = ev.ToolCall.Name
-					}
-					out = send(web.Event{Name: "tool", Data: map[string]string{"name": name}})
-				case ai.StreamEventFinish:
-					if ev.Response != nil {
-						conversation = ev.Response.ConversationID
-						// The answer is already on the screen; a lost usage row is only logged.
-						if err := aibudget.Record(r, models.CurrentUser(r).ID, "ask", ev.Response.Usage, ev.Response.Model); err != nil {
-							slog.ErrorContext(r, "ask usage not saved", "error", err)
-						}
-					}
-				}
-				if out != nil {
-					return out // the client went away
-				}
-			}
-
-			text := strings.TrimSpace(answer.String())
-			if text == "" {
-				slog.WarnContext(r, "ask stream got an empty answer")
-				return send(web.Event{Name: "error", Data: map[string]string{"message": emptyMessage}})
-			}
-			sources, err := Sources(r, models.CurrentUser(r).ID, text)
-			if err != nil {
-				return err
-			}
-			return send(web.Event{Name: "done", Data: map[string]any{"answer": text, "sources": sources, "conversation_id": conversation}})
+			return answers.Stream(r, ask, func(name string, data any) error {
+				return send(web.Event{Name: name, Data: data})
+			})
 		},
 	}.Response()
-}
-
-// Title is the question cut to 80 bytes for a new conversation's title. The framework's own
-// default cuts at byte 80 too, but can split a Korean character in half; this backs up to the
-// last whole character.
-func Title(question string) string {
-	s := strings.TrimSpace(question)
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = strings.TrimSpace(s[:i])
-	}
-	if len(s) <= 80 {
-		return s
-	}
-	cut := 80
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return strings.TrimSpace(s[:cut])
-}
-
-var citation = regexp.MustCompile(`\[#(\d+)\]`)
-
-// Sources returns the bookmarks the answer cites as [#id], in the order it cites them. Ids are
-// looked up among the user's own bookmarks again, so an id the model made up turns into nothing.
-func Sources(r *web.Request, userID int64, answer string) ([]Source, error) {
-	var ids []int64
-	for _, m := range citation.FindAllStringSubmatch(answer, -1) {
-		id, err := strconv.ParseInt(m[1], 10, 64)
-		if err == nil && !slices.Contains(ids, id) {
-			ids = append(ids, id)
-		}
-	}
-	sources := []Source{}
-	if len(ids) == 0 {
-		return sources, nil
-	}
-
-	found, err := model.Query[models.Bookmark]().Where("user_id", "=", userID).WhereIn("id", ids).Get(r)
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range ids {
-		if i := slices.IndexFunc(found, func(b models.Bookmark) bool { return b.ID == id }); i >= 0 {
-			sources = append(sources, Source{ID: id, Title: found[i].Title, URL: found[i].URL})
-		}
-	}
-	return sources, nil
 }

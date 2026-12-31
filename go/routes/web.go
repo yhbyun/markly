@@ -60,6 +60,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 			// One question is up to five model calls.
 			route.Post("/ask", asks.Store).
 				Middleware(middleware.Throttle{Limit: rate.PerMinute(10), Bucket: "asks"})
+			route.Post("/ask/queued", asks.Queue).
+				Middleware(middleware.Throttle{Limit: rate.PerMinute(10), Bucket: "asks"})
 			route.Get("/ai/usage", asks.Usage)
 			route.Post("/meta", pagemeta.Store).Middleware(middleware.ThrottlePerMinute(30))
 		})
