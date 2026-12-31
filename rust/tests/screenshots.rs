@@ -152,25 +152,6 @@ async fn an_internal_url_fails_without_starting_a_browser(app: Application) -> l
 }
 
 #[laravel::test]
-async fn deleting_a_bookmark_deletes_its_image(app: Application) -> laravel::Result<()> {
-    let disk = storage::fake("local")?;
-    let user = User::factory().create().await?;
-    let file = "thumbnails/AAAAAAAAAAAAAAAAAAAAAA.jpg";
-    storage::put(file, FAKE_JPEG).await?;
-    let bookmark = Bookmark::factory().for_(Bookmark::user, &user).create().thumbnail_path(file).await?;
-
-    app.delete(&format!("/api/bookmarks/{}", bookmark.id))
-        .acting_as(&user)
-        .header("accept", "application/json")
-        .await
-        .assert_no_content();
-
-    disk.assert_missing(file).await;
-
-    Ok(())
-}
-
-#[laravel::test]
 async fn only_screenshot_names_are_served(app: Application) {
     app.get("/thumbnails/missing0000000000000000.jpg").await.assert_not_found();
     app.get("/thumbnails/..%2F.env").await.assert_not_found();

@@ -2,11 +2,11 @@ use laravel::db;
 use laravel::http::{Created, NoContent};
 use laravel::model::{create, update};
 use laravel::prelude::*;
-use laravel::storage;
 use laravel::time::Timestamp;
 use serde::Serialize;
 use laravel::validation::{InvalidInput, Sometimes};
 
+use crate::events::{BookmarkDeleted, BookmarkPageChanged};
 use crate::models::{Bookmark, BookmarkPolicy, BookmarkResource, Tag, User};
 use crate::support::fetch::Fetcher;
 use crate::support::page_meta;
@@ -170,7 +170,7 @@ pub async fn store(
     }
 
     let id = db::transaction(async |_tx| {
-        let mut bookmark = create!(Bookmark {
+        let bookmark = create!(Bookmark {
             user: &user,
             title: &title,
             description: description.as_deref(),
@@ -179,10 +179,10 @@ pub async fn store(
         })
         .await?;
         sync_tags(&user, &bookmark, &tags).await?;
-        bookmark.queue_screenshot().await?;
-        bookmark.queue_analysis().await?;
+        let id = bookmark.id;
+        BookmarkPageChanged { bookmark }.dispatch().await?;
 
-        Ok(bookmark.id)
+        Ok(id)
     })
     .await?;
 
@@ -212,7 +212,6 @@ pub async fn update(
         }
         // A new URL is a new page: the old screenshot, summary and suggestions are wrong now...
         if bookmark.url != old_url {
-            bookmark.queue_screenshot().await?;
             update!(bookmark {
                 summary: None::<String>,
                 summarized_at: None::<Timestamp>,
@@ -220,7 +219,7 @@ pub async fn update(
                 ai_status: "none",
             })
             .await?;
-            bookmark.queue_analysis().await?;
+            BookmarkPageChanged { bookmark: bookmark.clone() }.dispatch().await?;
         }
 
         Ok(())
@@ -233,15 +232,18 @@ pub async fn update(
 pub async fn destroy(user: Authenticated<User>, bookmark: Bookmark) -> laravel::Result<NoContent> {
     user.authorize(BookmarkPolicy::manage, &bookmark).await?;
 
-    let thumbnail = bookmark.thumbnail_path.clone();
+    // `delete` consumes the model, so the event takes its values first.
+    let deleted = BookmarkDeleted {
+        bookmark_id: bookmark.id,
+        user_id: bookmark.user_id,
+        thumbnail_path: bookmark.thumbnail_path.clone(),
+    };
     db::transaction(async |_tx| {
         bookmark.delete().await?;
-        delete_unused_tags(&user).await
+        delete_unused_tags(&user).await?;
+        deleted.dispatch().await
     })
     .await?;
-    if let Some(path) = &thumbnail {
-        storage::delete(path).await?;
-    }
 
     Ok(NoContent)
 }
