@@ -2,10 +2,13 @@ package screenshots
 
 import (
 	"go.laravel.com/auth"
+	"go.laravel.com/broadcast"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
 	"app/actions"
+	"app/events"
 	"app/models"
 )
 
@@ -20,6 +23,10 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	if err := actions.QueueScreenshot(r, &bookmark); err != nil {
+		return web.Fail(err)
+	}
+	// The other tabs show the card as pending until BookmarkProcessed arrives.
+	if err := event.Dispatch(broadcast.ToOthers(r), events.BookmarkSaved{BookmarkID: bookmark.ID, UserID: bookmark.UserID}); err != nil {
 		return web.Fail(err)
 	}
 

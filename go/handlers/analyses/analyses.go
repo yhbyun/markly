@@ -30,6 +30,10 @@ func Store(r *web.Request) *web.Response {
 	if !queued {
 		return web.Abortf(http.StatusTooManyRequests, aibudget.Message)
 	}
+	// The other tabs show the card as pending until BookmarkProcessed arrives.
+	if err := event.Dispatch(broadcast.ToOthers(r), events.BookmarkSaved{BookmarkID: bookmark.ID, UserID: bookmark.UserID}); err != nil {
+		return web.Fail(err)
+	}
 
 	return load(r, bookmark.ID).WithStatus(http.StatusAccepted)
 }

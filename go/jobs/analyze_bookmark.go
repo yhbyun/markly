@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
 
@@ -104,12 +105,16 @@ func (j AnalyzeBookmark) Handle(ctx context.Context) error {
 			return err
 		}
 
-		return model.Update(ctx, &bookmark, db.Values{
+		if err := model.Update(ctx, &bookmark, db.Values{
 			"summary":        strings.TrimSpace(summary.Text),
 			"summarized_at":  time.Now(),
 			"suggested_tags": &suggested,
 			"ai_status":      "ready",
-		})
+		}); err != nil {
+			return err
+		}
+
+		return event.Dispatch(ctx, processed(bookmark))
 	})
 }
 
@@ -132,5 +137,9 @@ func (j AnalyzeBookmark) markFailed(ctx context.Context) error {
 		return err
 	}
 
-	return model.Update(ctx, &bookmark, db.Values{"ai_status": "failed"})
+	if err := model.Update(ctx, &bookmark, db.Values{"ai_status": "failed"}); err != nil {
+		return err
+	}
+
+	return event.Dispatch(ctx, processed(bookmark))
 }

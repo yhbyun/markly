@@ -8,10 +8,12 @@ import (
 	"time"
 
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
 	"go.laravel.com/storage"
 
+	"app/events"
 	"app/models"
 	"app/services"
 	"app/support/screenshot"
@@ -60,8 +62,12 @@ func (j CaptureScreenshot) Handle(ctx context.Context) error {
 			return err
 		}
 		previous = bookmark.ThumbnailPath
+		if err := model.Update(ctx, &bookmark, db.Values{"thumbnail_path": path, "thumbnail_status": "ready"}); err != nil {
+			return err
+		}
 
-		return model.Update(ctx, &bookmark, db.Values{"thumbnail_path": path, "thumbnail_status": "ready"})
+		// Queued once the transaction commits, so a tab that fetches the bookmark sees the screenshot.
+		return event.Dispatch(ctx, processed(bookmark))
 	})
 
 	switch {
@@ -101,5 +107,10 @@ func (j CaptureScreenshot) markFailed(ctx context.Context) error {
 		_ = storage.Delete(ctx, *previous)
 	}
 
-	return nil
+	return event.Dispatch(ctx, processed(bookmark))
+}
+
+// processed is the broadcast that tells the owner's tabs a worker is done with the bookmark.
+func processed(bookmark models.Bookmark) events.BookmarkProcessed {
+	return events.BookmarkProcessed{BookmarkID: bookmark.ID, UserID: bookmark.UserID}
 }
