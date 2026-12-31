@@ -56,5 +56,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('analyses', fn (Request $request) => Limit::perMinute(10)->by($request->user()->id));
         // One question is up to five model calls.
         RateLimiter::for('asks', fn (Request $request) => Limit::perMinute(10)->by($request->user()->id));
+        // MCP tools only read the database: no model calls, so a looser limit.
+        RateLimiter::for('mcp', fn (Request $request) => Limit::perMinute(60)->by($request->user()->id));
+        RateLimiter::for('tokens', fn (Request $request) => Limit::perMinute(10)->by($request->user()->id));
     }
 }

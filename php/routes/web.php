@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AccessTokenController;
 use App\Http\Controllers\Api\AiUsageController;
 use App\Http\Controllers\Api\AskController;
 use App\Http\Controllers\Api\BookmarkController;
@@ -48,6 +49,10 @@ Route::middleware('auth')->group(function () {
         Route::post('/ask', [AskController::class, 'store'])->middleware('throttle:asks');
         Route::get('/ai/usage', [AiUsageController::class, 'show']);
         Route::post('/meta', [PageMetaController::class, 'store'])->middleware('throttle:meta');
+        // Tokens for MCP clients (routes/ai.php).
+        Route::get('/tokens', [AccessTokenController::class, 'index']);
+        Route::post('/tokens', [AccessTokenController::class, 'store'])->middleware('throttle:tokens');
+        Route::delete('/tokens/{token}', [AccessTokenController::class, 'destroy'])->whereNumber('token');
     });
 });
 

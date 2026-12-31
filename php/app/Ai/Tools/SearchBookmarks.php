@@ -5,6 +5,7 @@ namespace App\Ai\Tools;
 use App\Models\Bookmark;
 use App\Models\User;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Str;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
@@ -28,12 +29,29 @@ class SearchBookmarks implements Tool
 
     public function handle(Request $request): Stringable|string
     {
-        $words = collect(preg_split('/\s+/u', trim((string) $request['query'])))
+        $bookmarks = self::search($this->user, (string) $request['query'], (string) ($request['tag'] ?? ''));
+
+        if ($bookmarks->isEmpty()) {
+            return 'No bookmarks matched.';
+        }
+
+        return $bookmarks->map(fn (Bookmark $b) => self::describe($b))->implode("\n\n");
+    }
+
+    /**
+     * The user's bookmarks that match any of the first five words and, if given, the tag.
+     * The MCP server's search tool runs the same query.
+     *
+     * @return Collection<int, Bookmark>
+     */
+    public static function search(User $user, string $query, string $tag = ''): Collection
+    {
+        $words = collect(preg_split('/\s+/u', trim($query)))
             ->filter(fn (string $word) => $word !== '')
             ->take(5);
-        $tag = mb_strtolower(trim((string) ($request['tag'] ?? '')));
+        $tag = mb_strtolower(trim($tag));
 
-        $bookmarks = $this->user->bookmarks()
+        return $user->bookmarks()
             ->with('tags')
             ->when($words->isNotEmpty(), fn ($query) => $query->where(function ($query) use ($words) {
                 foreach ($words as $word) {
@@ -50,12 +68,6 @@ class SearchBookmarks implements Tool
             ->orderByDesc('id')
             ->limit(self::LIMIT)
             ->get();
-
-        if ($bookmarks->isEmpty()) {
-            return 'No bookmarks matched.';
-        }
-
-        return $bookmarks->map(fn (Bookmark $b) => self::describe($b))->implode("\n\n");
     }
 
     public function schema(JsonSchema $schema): array

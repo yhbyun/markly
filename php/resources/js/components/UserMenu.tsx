@@ -1,14 +1,16 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { LogOut } from 'lucide-react';
+import { LogOut, PlugZap } from 'lucide-react';
 import type { User } from '../types';
 import { safeHttpUrl } from '../lib/url';
 
 interface UserMenuProps {
     user: User;
     onLogout: () => void;
+    /** Opens the MCP connection dialog. */
+    onOpenMcp: () => void;
 }
 
-export function UserMenu({ user, onLogout }: UserMenuProps) {
+export function UserMenu({ user, onLogout, onOpenMcp }: UserMenuProps) {
     const [open, setOpen] = useState(false);
     const [avatarFailed, setAvatarFailed] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
@@ -68,6 +70,17 @@ export function UserMenu({ user, onLogout }: UserMenuProps) {
                         <p className="truncate text-sm font-semibold">{displayName}</p>
                         <p className="truncate text-xs text-zinc-500">{user.email}</p>
                     </div>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setOpen(false);
+                            onOpenMcp();
+                        }}
+                        className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                    >
+                        <PlugZap className="size-4" aria-hidden="true" />
+                        MCP 연결
+                    </button>
                     <button
                         type="button"
                         onClick={() => {

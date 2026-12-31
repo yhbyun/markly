@@ -9,6 +9,7 @@ import { AskPanel } from '../components/AskPanel';
 import { BookmarkForm, type BookmarkFormValues } from '../components/BookmarkForm';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Logo } from '../components/Logo';
+import { McpTokensDialog } from '../components/McpTokensDialog';
 import { Modal } from '../components/Modal';
 import { Spinner } from '../components/Spinner';
 import { useToast } from '../components/Toast';
@@ -64,6 +65,7 @@ export default function Dashboard() {
     const [form, setForm] = useState<FormState>(null);
     const [confirm, setConfirm] = useState<ConfirmState>(null);
     const [formBusy, setFormBusy] = useState(false);
+    const [mcpOpen, setMcpOpen] = useState(false);
     const requestId = useRef(0);
     /** Latest favorite request per bookmark id; older responses are ignored. */
     const favoriteSeq = useRef(new Map<number, number>());
@@ -433,7 +435,7 @@ export default function Dashboard() {
                             <Plus className="size-4" aria-hidden="true" />
                             북마크 추가
                         </button>
-                        <UserMenu user={user} onLogout={logout} />
+                        <UserMenu user={user} onLogout={logout} onOpenMcp={() => setMcpOpen(true)} />
                     </div>
                 </div>
             </header>
@@ -663,6 +665,8 @@ export default function Dashboard() {
                     />
                 )}
             </Modal>
+
+            <McpTokensDialog open={mcpOpen} onClose={() => setMcpOpen(false)} />
 
             <ConfirmDialog
                 open={confirm?.kind === 'delete'}

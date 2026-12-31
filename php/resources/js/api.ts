@@ -63,6 +63,18 @@ export interface AiUsage {
     limit: number;
 }
 
+/** A personal access token for an MCP client. The plain token comes back only from `createToken`. */
+export interface AccessToken {
+    id: number;
+    name: string;
+    lastUsedAt: string | null;
+    createdAt: string;
+}
+
+export interface CreatedAccessToken extends AccessToken {
+    plainTextToken: string;
+}
+
 export interface PageMeta {
     url: string;
     title: string | null;
@@ -306,4 +318,9 @@ export const api = {
     aiUsage: () => request<AiUsage>('GET', '/api/ai/usage'),
     tags: () => request<TagCount[]>('GET', '/api/tags'),
     meta: (url: string) => request<PageMeta>('POST', '/api/meta', { url }),
+
+    /** Tokens for MCP clients such as Claude Code. */
+    tokens: () => request<AccessToken[]>('GET', '/api/tokens'),
+    createToken: (name: string) => request<CreatedAccessToken>('POST', '/api/tokens', { name }),
+    deleteToken: (id: number) => request<void>('DELETE', `/api/tokens/${id}`),
 };
