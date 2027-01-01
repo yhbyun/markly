@@ -97,12 +97,10 @@ return [
             'driver' => 'octane',
         ],
 
+        // Tries each store in order and moves on when one fails, such as Redis going down.
         'failover' => [
             'driver' => 'failover',
-            'stores' => [
-                'database',
-                'array',
-            ],
+            'stores' => explode(',', env('CACHE_FAILOVER_STORES', 'redis,database')),
         ],
 
     ],

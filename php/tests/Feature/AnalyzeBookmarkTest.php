@@ -152,6 +152,37 @@ test('analyze again answers 202 and keeps the old summary until the new one arri
     Queue::assertPushed(AnalyzeBookmark::class);
 });
 
+test('pressing analyze twice queues one job', function () {
+    Queue::fake();
+
+    $this->postJson("/api/bookmarks/{$this->bookmark->id}/analysis")->assertStatus(202);
+    $this->postJson("/api/bookmarks/{$this->bookmark->id}/analysis")->assertStatus(202);
+
+    Queue::assertPushed(AnalyzeBookmark::class, 1);
+});
+
+test('a job for a new url is queued while the old one waits', function () {
+    Queue::fake();
+
+    $this->postJson("/api/bookmarks/{$this->bookmark->id}/analysis")->assertStatus(202);
+    $this->patchJson("/api/bookmarks/{$this->bookmark->id}", ['url' => 'https://example.com/other'])->assertOk();
+
+    Queue::assertPushed(AnalyzeBookmark::class, 2);
+    Queue::assertPushed(AnalyzeBookmark::class, fn (AnalyzeBookmark $job) => $job->url === 'https://example.com/other');
+});
+
+test('once the job has run, analyze queues a new one', function () {
+    config(['queue.default' => 'sync']);
+    BookmarkSummarizer::fake(['요약']);
+    TagSuggester::fake([['tags' => []]]);
+
+    $this->postJson("/api/bookmarks/{$this->bookmark->id}/analysis")->assertStatus(202);
+    Queue::fake();
+    $this->postJson("/api/bookmarks/{$this->bookmark->id}/analysis")->assertStatus(202);
+
+    Queue::assertPushed(AnalyzeBookmark::class, 1);
+});
+
 test("another user's bookmark can't be analyzed", function () {
     Queue::fake();
     $this->actingAs(User::factory()->create());

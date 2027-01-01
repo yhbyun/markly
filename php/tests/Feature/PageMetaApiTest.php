@@ -100,3 +100,40 @@ test('reading pages has a limit of its own', function () {
     $this->postJson('/api/meta', ['url' => 'https://example.com/'])->assertTooManyRequests();
     $this->postJson("/api/bookmarks/{$bookmark->id}/screenshot")->assertOk();
 });
+
+// Caching
+
+test('a page pasted again is read from the cache, once for the form and the save together', function () {
+    Http::fake(['example.com/*' => Http::response('<title>Queues</title>', 200, ['Content-Type' => 'text/html'])]);
+
+    $this->postJson('/api/meta', ['url' => 'https://example.com/queues'])->assertJsonPath('title', 'Queues');
+    $this->postJson('/api/meta', ['url' => 'https://example.com/queues'])->assertJsonPath('title', 'Queues');
+    $this->postJson('/api/bookmarks', ['url' => 'https://example.com/queues'])->assertCreated()->assertJsonPath('title', 'Queues');
+
+    Http::assertSentCount(1);
+});
+
+test('a page that could not be read is not cached', function () {
+    Http::fake(['example.com/*' => Http::sequence()
+        ->push('', 500)
+        ->push('<title>Back up</title>', 200, ['Content-Type' => 'text/html'])]);
+
+    $this->postJson('/api/meta', ['url' => 'https://example.com/flaky'])->assertStatus(400);
+    $this->postJson('/api/meta', ['url' => 'https://example.com/flaky'])->assertJsonPath('title', 'Back up');
+});
+
+test('after an hour the old meta is served at once and refreshed after the response', function () {
+    Http::fake(['example.com/*' => Http::sequence()
+        ->push('<title>Old</title>', 200, ['Content-Type' => 'text/html'])
+        ->push('<title>New</title>', 200, ['Content-Type' => 'text/html'])
+        ->push('<title>Newest</title>', 200, ['Content-Type' => 'text/html'])]);
+    $this->postJson('/api/meta', ['url' => 'https://example.com/post'])->assertJsonPath('title', 'Old');
+
+    $this->travel(2)->hours();
+    $this->postJson('/api/meta', ['url' => 'https://example.com/post'])->assertJsonPath('title', 'Old');
+    $this->postJson('/api/meta', ['url' => 'https://example.com/post'])->assertJsonPath('title', 'New');
+
+    // Past a day the value is gone, and the request waits for a fresh read.
+    $this->travel(2)->days();
+    $this->postJson('/api/meta', ['url' => 'https://example.com/post'])->assertJsonPath('title', 'Newest');
+});

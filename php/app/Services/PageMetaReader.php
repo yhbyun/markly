@@ -4,14 +4,36 @@ namespace App\Services;
 
 use App\Support\Fetch\SafeFetcher;
 use Dom\HTMLDocument;
+use Illuminate\Support\Facades\Cache;
 use Uri\WhatWg\Url;
 
 /** Fetches a page and reads its title, description, preview image and favicon. */
 class PageMetaReader
 {
+    /** Seconds a page's meta is served as it is. */
+    public const FRESH = 3600;
+
+    /** Seconds it may be served at all: after FRESH, a request gets it right away and a refresh runs after the response. */
+    public const STALE = 86400;
+
     public function __construct(private SafeFetcher $fetcher) {}
 
+    /**
+     * The same URL is read when it's pasted into the form and again when the bookmark is saved,
+     * and often by more than one user, so the meta is cached. A page that can't be read throws
+     * and nothing is stored, so the next paste tries again.
+     */
     public function read(string $url): PageMeta
+    {
+        // A hash, not the URL: URLs go up to 2048 characters. An array, not the object: the cache
+        // unserializes no classes (serializable_classes is false).
+        $meta = Cache::flexible('page-meta:'.hash('sha256', $url), [self::FRESH, self::STALE],
+            fn () => $this->fetch($url)->jsonSerialize());
+
+        return new PageMeta(...$meta);
+    }
+
+    private function fetch(string $url): PageMeta
     {
         $result = $this->fetcher->get($url, 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5');
         [$final, $contentType] = [$result->url, $result->contentType];

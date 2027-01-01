@@ -11,6 +11,7 @@ use App\Support\AiBudget;
 use App\Support\Fetch\BlockedUrl;
 use App\Support\Fetch\FetchFailed;
 use App\Support\SuggestedTags;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
@@ -21,8 +22,12 @@ use Throwable;
  * Reads a bookmark's page once and asks the models for a summary and for tag suggestions.
  * Carries the URL it was queued for: if the bookmark's URL changed meanwhile, a newer job
  * owns the results and this one does nothing.
+ *
+ * Unique per bookmark and URL: pressing "analyze" twice, or the listener and the button together,
+ * queue one job, not two rounds of paid model calls. The lock is a cache lock, held until the job
+ * finishes or fails for good, so a job for a new URL still gets through.
  */
-class AnalyzeBookmark implements ShouldQueue
+class AnalyzeBookmark implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
 
@@ -34,7 +39,15 @@ class AnalyzeBookmark implements ShouldQueue
     /** The user's most used tags go into the tag prompt, so the model can reuse them. */
     public const EXISTING_TAGS_IN_PROMPT = 50;
 
+    /** Seconds before the lock expires on its own, in case a worker dies holding it: longer than three tries and their backoff. */
+    public int $uniqueFor = 600;
+
     public function __construct(public int $bookmarkId, public string $url) {}
+
+    public function uniqueId(): string
+    {
+        return $this->bookmarkId.':'.hash('sha256', $this->url);
+    }
 
     /** @return list<int> seconds to wait before the second and third try */
     public function backoff(): array
