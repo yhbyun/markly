@@ -2,7 +2,10 @@ package jobs
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +28,10 @@ const existingTagsInPrompt = 50
 // AnalyzeBookmark reads a bookmark's page once and asks the models for a summary and for tag
 // suggestions. It carries the URL it was queued for: if the bookmark's URL changed since, a newer
 // job owns the results and this one does nothing.
+//
+// Unique per bookmark and URL: pressing "analyze" twice, or the listener and the button together,
+// queue one job, not two rounds of paid model calls. The lock is a cache lock, held until the job
+// finishes or fails for good, so a job for a new URL still gets through.
 type AnalyzeBookmark struct {
 	BookmarkID int64
 	URL        string
@@ -32,7 +39,17 @@ type AnalyzeBookmark struct {
 
 func (AnalyzeBookmark) JobOptions() queue.Options {
 	// A model call can fail for a moment (rate limit, overload): try again later.
-	return queue.Options{Tries: 3, Backoff: []time.Duration{10 * time.Second, 30 * time.Second}, Timeout: 90 * time.Second}
+	// UniqueFor: the lock expires on its own, in case a worker dies holding it. Longer than three
+	// tries and their backoff.
+	return queue.Options{
+		Tries: 3, Backoff: []time.Duration{10 * time.Second, 30 * time.Second}, Timeout: 90 * time.Second,
+		UniqueFor: 10 * time.Minute,
+	}
+}
+
+func (j AnalyzeBookmark) UniqueID() string {
+	sum := sha256.Sum256([]byte(j.URL))
+	return strconv.FormatInt(j.BookmarkID, 10) + ":" + hex.EncodeToString(sum[:])
 }
 
 func (j AnalyzeBookmark) Handle(ctx context.Context) error {

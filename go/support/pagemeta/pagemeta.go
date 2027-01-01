@@ -4,10 +4,15 @@ package pagemeta
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net/url"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"go.laravel.com/cache"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/charset"
@@ -24,7 +29,28 @@ type Meta struct {
 	FaviconURL   *string `json:"faviconUrl"`
 }
 
+// Fresh is how long a page's meta is served as it is; Stale is how long it may be served at all.
+// Between the two, a request gets the cached meta right away and a refresh runs in the background.
+const (
+	Fresh = time.Hour
+	Stale = 24 * time.Hour
+)
+
+// Read is cached: the same URL is read when it's pasted into the form and again when the bookmark
+// is saved, and often by more than one user. A page that can't be read returns the error and
+// nothing is stored, so the next paste tries again.
 func Read(ctx context.Context, fetcher *fetch.Fetcher, raw string) (Meta, error) {
+	// A hash, not the URL: URLs go up to 2048 characters.
+	sum := sha256.Sum256([]byte(raw))
+	key := "page-meta:" + hex.EncodeToString(sum[:])
+
+	// The background refresh gets a ctx the end of the request doesn't cancel: use it, not the request's.
+	return cache.Flexible(ctx, key, Fresh, Stale, func(ctx context.Context) (Meta, error) {
+		return read(ctx, fetcher, raw)
+	})
+}
+
+func read(ctx context.Context, fetcher *fetch.Fetcher, raw string) (Meta, error) {
 	page, err := fetcher.Get(ctx, raw, "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5")
 	if err != nil {
 		return Meta{}, err
