@@ -23,6 +23,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'weekly_digest' => 'boolean',
         ];
     }
 
@@ -47,7 +48,7 @@ class User extends Authenticatable
     /**
      * The user as the frontend sees it (SharedProps.auth.user).
      *
-     * @return array{id: int, email: string, name: ?string, avatarUrl: ?string}
+     * @return array{id: int, email: string, name: ?string, avatarUrl: ?string, weeklyDigest: bool}
      */
     public function summary(): array
     {
@@ -56,6 +57,7 @@ class User extends Authenticatable
             'email' => $this->email,
             'name' => $this->name,
             'avatarUrl' => $this->avatar_url,
+            'weeklyDigest' => (bool) ($this->weekly_digest ?? true),
         ];
     }
 }

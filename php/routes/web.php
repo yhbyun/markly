@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\TagController;
 use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\Auth\RegistrationController;
 use App\Http\Controllers\Auth\SessionController;
+use App\Http\Controllers\DigestController;
 use App\Http\Controllers\ShareController;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
@@ -49,12 +50,19 @@ Route::middleware('auth')->group(function () {
         Route::post('/ask', [AskController::class, 'store'])->middleware('throttle:asks');
         Route::post('/ask/queued', [AskController::class, 'queue'])->middleware('throttle:asks');
         Route::get('/ai/usage', [AiUsageController::class, 'show']);
+        Route::patch('/digest', [DigestController::class, 'update']);
         Route::post('/meta', [PageMetaController::class, 'store'])->middleware('throttle:meta');
         // Tokens for MCP clients (routes/ai.php).
         Route::get('/tokens', [AccessTokenController::class, 'index']);
         Route::post('/tokens', [AccessTokenController::class, 'store'])->middleware('throttle:tokens');
         Route::delete('/tokens/{token}', [AccessTokenController::class, 'destroy'])->whereNumber('token');
     });
+});
+
+// The unsubscribe link in the digest mail works signed out; the signature stands in for a login.
+Route::middleware(['signed', 'throttle:20,1'])->group(function () {
+    Route::get('/digest/unsubscribe/{user}', [DigestController::class, 'show'])->name('digest.unsubscribe');
+    Route::post('/digest/unsubscribe/{user}', [DigestController::class, 'destroy']);
 });
 
 Route::get('/s/{token}', [ShareController::class, 'show'])->where('token', '[A-Za-z0-9]{22}');
