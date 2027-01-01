@@ -111,7 +111,7 @@ export class ApiError extends Error {
     }
 }
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 const NETWORK_ERROR = '네트워크 연결을 확인해주세요';
 
@@ -392,4 +392,10 @@ export const api = {
     aiUsage: () => request<AiUsage>('GET', '/api/ai/usage'),
     tags: () => request<TagCount[]>('GET', '/api/tags'),
     meta: (url: string) => request<PageMeta>('POST', '/api/meta', { url }),
+
+    /** The Slack incoming webhook the weekly digest also goes to. */
+    connectSlack: (webhookUrl: string) =>
+        request<{ slackConnected: boolean }>('PUT', '/api/slack', { webhook_url: webhookUrl }),
+    disconnectSlack: () => request<{ slackConnected: boolean }>('DELETE', '/api/slack'),
+    testSlack: () => request<void>('POST', '/api/slack/test'),
 };

@@ -1,8 +1,10 @@
 use laravel::auth::{Authenticatable, RememberToken};
+use laravel::crypt::Encrypted;
 use laravel::hash::PasswordHash;
 use laravel::mail::Address;
-use laravel::notification::ReceivesMail;
+use laravel::notification::{ReceivesMail, ReceivesSlack};
 use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
+use laravel::slack::Route;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
@@ -26,6 +28,10 @@ pub struct User {
     /// column's default (true) applies.
     #[default]
     pub weekly_digest: bool,
+    /// The incoming webhook the user pasted. Encrypted at rest; `Encrypted` has no `Serialize`,
+    /// so the model wouldn't compile without the skip.
+    #[serde(skip)]
+    pub slack_webhook_url: Option<Encrypted<String>>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -44,6 +50,8 @@ pub struct UserSummary {
     pub name: Option<String>,
     pub avatar_url: Option<String>,
     pub weekly_digest: bool,
+    /// Whether a Slack webhook is saved. The URL itself stays on the server.
+    pub slack_connected: bool,
 }
 
 impl User {
@@ -54,6 +62,7 @@ impl User {
             name: self.name.clone(),
             avatar_url: self.avatar_url.clone(),
             weekly_digest: self.weekly_digest,
+            slack_connected: self.slack_webhook_url.is_some(),
         }
     }
 }
@@ -66,6 +75,14 @@ impl ReceivesMail for User {
             Some(name) => address.with_name(name),
             None => address,
         })
+    }
+}
+
+/// The webhook the user pasted. `None`, for a user without one, skips the Slack message of any
+/// notification.
+impl ReceivesSlack for User {
+    fn slack_route(&self) -> Option<Route> {
+        self.slack_webhook_url.as_deref().map(Route::webhook)
     }
 }
 

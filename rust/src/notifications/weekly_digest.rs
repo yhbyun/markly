@@ -1,6 +1,7 @@
 use laravel::mail::Mailable;
 use laravel::notification;
 use laravel::prelude::*;
+use laravel::slack::{self, Button, Message, Section};
 use laravel::url;
 use serde::Serialize;
 
@@ -10,8 +11,9 @@ use crate::models::{Bookmark, User};
 /// The mail lists this many bookmarks and counts the rest.
 pub const DIGEST_SHOWN: u64 = 10;
 
-/// The bookmarks a user saved in the last week, by mail. Channel methods are synchronous and run
-/// where the notification is queued, so the command loads the bookmarks and hands them over.
+/// The bookmarks a user saved in the last week, by mail, and to Slack when the user saved a
+/// webhook. Channel methods are synchronous and run where the notification is queued, so the
+/// command loads the bookmarks and hands them over.
 pub struct WeeklyDigest {
     /// The newest ones, at most [`DIGEST_SHOWN`].
     pub bookmarks: Vec<Bookmark>,
@@ -33,6 +35,32 @@ impl WeeklyDigest {
             unsubscribe: unsubscribe_url(user)?,
         })
     }
+
+    /// Skipped for a user without a webhook: `slack_route` returns `None`.
+    fn slack(&self, _user: &User) -> laravel::Result<Message> {
+        let subject = subject(self.total);
+        let mut message = Message::new(&subject).header(&subject);
+        for bookmark in &self.bookmarks {
+            // Strings are escaped wherever they go in a message; markdown! escapes its arguments
+            // too, except the Markdown that slack::link returns.
+            let link = slack::link(&bookmark.url, bookmark.title.limit(150));
+            let text = match &bookmark.summary {
+                Some(summary) => slack::markdown!("*{}*\n{}", link, summary.limit(140)),
+                None => slack::markdown!("*{}*", link),
+            };
+            message = message.section(Section::new(text));
+        }
+        let more = self.total.saturating_sub(self.bookmarks.len() as u64);
+        if more > 0 {
+            message = message.context([format!("외 {more}개는 Markly에서 볼 수 있어요.")]);
+        }
+
+        Ok(message.actions([Button::link("Markly 열기", url::to("/")).primary()]))
+    }
+}
+
+fn subject(total: u64) -> String {
+    format!("이번 주에 저장한 북마크 {total}개")
 }
 
 #[derive(Serialize)]
@@ -53,7 +81,7 @@ pub struct WeeklyDigestMail {
 
 impl WeeklyDigestMail {
     fn subject(&self) -> String {
-        format!("이번 주에 저장한 북마크 {}개", self.total)
+        subject(self.total)
     }
 }
 

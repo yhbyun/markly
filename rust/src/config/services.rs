@@ -19,6 +19,10 @@ pub struct Markly {
     /// questions and page analyses wait. See `support::ai_budget`.
     #[env("AI_TOKENS_PER_DAY", default = 100_000)]
     pub ai_tokens_per_day: u64,
+    /// What a pasted Slack webhook must start with. The server posts to the URL, so it stays
+    /// Slack's host unless a local stand-in is being tested.
+    #[env("SLACK_WEBHOOK_PREFIX", default = "https://hooks.slack.com/services/")]
+    pub slack_webhook_prefix: String,
 }
 
 impl Markly {

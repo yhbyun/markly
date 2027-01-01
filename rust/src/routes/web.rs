@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::{Throttle, ValidateSignature};
 use laravel::prelude::*;
 
-use crate::http::handlers::{analyses, asks, bookmarks, dashboard, digests, favorites, google, page_meta, registrations, screenshots, sessions, shares, tags, thumbnails};
+use crate::http::handlers::{analyses, asks, bookmarks, dashboard, digests, favorites, google, page_meta, registrations, screenshots, sessions, shares, slack_hooks, tags, thumbnails};
 
 pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
@@ -51,6 +51,11 @@ pub fn routes(route: &mut Router) {
                 .middleware(Throttle::per_minute(10).bucket("asks"));
             route.get("/ai/usage", asks::usage);
             route.patch("/digest", digests::update);
+            route.put("/slack", slack_hooks::update);
+            route.delete("/slack", slack_hooks::destroy);
+            route
+                .post("/slack/test", slack_hooks::test)
+                .middleware(Throttle::per_minute(5).bucket("slack-test"));
             route.get("/tags", tags::index);
             route
                 .post("/meta", page_meta::store)
