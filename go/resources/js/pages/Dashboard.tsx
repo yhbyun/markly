@@ -11,6 +11,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LiveUpdates } from '../components/LiveUpdates';
 import { Logo } from '../components/Logo';
 import { Modal } from '../components/Modal';
+import { SlackDialog } from '../components/SlackDialog';
 import { Spinner } from '../components/Spinner';
 import { useToast } from '../components/Toast';
 import { UserMenu } from '../components/UserMenu';
@@ -44,6 +45,7 @@ export default function Dashboard() {
     const q = useDebouncedValue(searchText.trim(), 300);
     const [tag, setTag] = useState<string | null>(null);
     const [favoriteOnly, setFavoriteOnly] = useState(false);
+    const [slackOpen, setSlackOpen] = useState(false);
 
     const [items, setItems] = useState<Bookmark[]>([]);
     const [total, setTotal] = useState(0);
@@ -468,7 +470,7 @@ export default function Dashboard() {
                             <Plus className="size-4" aria-hidden="true" />
                             북마크 추가
                         </button>
-                        <UserMenu user={user} onLogout={logout} />
+                        <UserMenu user={user} onLogout={logout} onOpenSlack={() => setSlackOpen(true)} />
                     </div>
                 </div>
             </header>
@@ -698,6 +700,7 @@ export default function Dashboard() {
                     />
                 )}
             </Modal>
+            <SlackDialog open={slackOpen} onClose={() => setSlackOpen(false)} connected={user.slackConnected} />
 
             <ConfirmDialog
                 open={confirm?.kind === 'delete'}

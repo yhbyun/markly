@@ -20,6 +20,7 @@ import (
 	"app/handlers/screenshots"
 	"app/handlers/sessions"
 	"app/handlers/shares"
+	"app/handlers/slackhooks"
 	"app/handlers/sociallogin"
 	"app/handlers/tags"
 	"app/handlers/thumbnails"
@@ -65,6 +66,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 				Middleware(middleware.Throttle{Limit: rate.PerMinute(10), Bucket: "asks"})
 			route.Get("/ai/usage", asks.Usage)
 			route.Patch("/digest", digests.Update)
+			route.Put("/slack", slackhooks.Update)
+			route.Delete("/slack", slackhooks.Destroy)
+			route.Post("/slack/test", slackhooks.Test).
+				Middleware(middleware.Throttle{Limit: rate.PerMinute(5), Bucket: "slack-test"})
 			route.Post("/meta", pagemeta.Store).Middleware(middleware.ThrottlePerMinute(30))
 		})
 	})

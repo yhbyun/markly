@@ -21,6 +21,10 @@ type Services struct {
 	// questions and page analyses wait. See support/aibudget.
 	AITokensPerDay int
 
+	// SlackWebhookPrefix is what a pasted Slack webhook must start with. The server posts to the
+	// URL, so it stays Slack's host unless a local stand-in is being tested.
+	SlackWebhookPrefix string
+
 	// Whether Google OAuth credentials are configured: the login page shows the button only then...
 	GoogleLogin bool
 }
@@ -36,8 +40,9 @@ func New(env *config.Env, app *laravel.App) Services {
 			MaxBytes:       64 << 20,
 			MaxSockets:     32,
 		},
-		AITokensPerDay: env.Int("AI_TOKENS_PER_DAY", 100_000),
-		GoogleLogin:    env.String("GOOGLE_CLIENT_ID", "") != "" && env.String("GOOGLE_CLIENT_SECRET", "") != "",
+		AITokensPerDay:     env.Int("AI_TOKENS_PER_DAY", 100_000),
+		SlackWebhookPrefix: env.String("SLACK_WEBHOOK_PREFIX", "https://hooks.slack.com/services/"),
+		GoogleLogin:        env.String("GOOGLE_CLIENT_ID", "") != "" && env.String("GOOGLE_CLIENT_SECRET", "") != "",
 	}
 }
 

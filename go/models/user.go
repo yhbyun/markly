@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/crypt"
 	"go.laravel.com/mail"
+	"go.laravel.com/slack"
 )
 
 type User struct {
@@ -20,9 +22,11 @@ type User struct {
 	RememberToken   *string    `json:"-"`
 	// Defaults to true in the database; with the default tag, Create leaves a false out and the
 	// database fills in true, so turning it off is always an update.
-	WeeklyDigest bool      `json:"weekly_digest" db:"weekly_digest,default"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	WeeklyDigest bool `json:"weekly_digest" db:"weekly_digest,default"`
+	// The incoming webhook the user pasted, or nil. Encrypted at rest, and never in JSON.
+	SlackWebhookURL *crypt.Encrypted[string] `json:"-" db:"slack_webhook_url"`
+	CreatedAt       time.Time                `json:"created_at"`
+	UpdatedAt       time.Time                `json:"updated_at"`
 
 	Bookmarks []Bookmark `json:"bookmarks,omitzero" model:"has_many"`
 	Tags      []Tag      `json:"tags,omitzero" model:"has_many"`
@@ -36,10 +40,24 @@ type UserSummary struct {
 	AvatarURL *string `json:"avatarUrl"`
 	// WeeklyDigest says whether the Monday digest mail is on.
 	WeeklyDigest bool `json:"weeklyDigest"`
+	// SlackConnected says whether a Slack webhook is saved. The URL itself stays on the server.
+	SlackConnected bool `json:"slackConnected"`
 }
 
 func (u User) Summary() UserSummary {
-	return UserSummary{ID: u.ID, Email: u.Email, Name: u.Name, AvatarURL: u.AvatarURL, WeeklyDigest: u.WeeklyDigest}
+	return UserSummary{
+		ID: u.ID, Email: u.Email, Name: u.Name, AvatarURL: u.AvatarURL,
+		WeeklyDigest: u.WeeklyDigest, SlackConnected: u.SlackWebhookURL != nil,
+	}
+}
+
+// SlackRoute is the webhook the user pasted. The zero Route, for a user without one, skips the
+// Slack message of any notification.
+func (u User) SlackRoute() slack.Route {
+	if u.SlackWebhookURL == nil {
+		return slack.Route{}
+	}
+	return slack.Route{Webhook: u.SlackWebhookURL.Value}
 }
 
 // MailAddress is where notifications mail goes.
