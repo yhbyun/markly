@@ -3,6 +3,7 @@ use laravel::db;
 use laravel::model::update;
 use laravel::prelude::*;
 use laravel::queue::{Queueable, job};
+use sha2::{Digest, Sha256};
 
 use crate::ai::{BookmarkSummarizer, TagSuggester};
 use crate::events;
@@ -23,8 +24,17 @@ pub struct AnalyzeBookmark {
 }
 
 // A model call can fail for a moment (rate limit, overload): try again later.
-#[job(tries = 3, backoff = [10.seconds(), 30.seconds()], timeout = 90.seconds())]
+/// Unique per bookmark and URL: pressing "analyze" twice, or the listener and the button together,
+/// queue one job, not two rounds of paid model calls. The lock is a cache lock, held until the job
+/// finishes or fails for good (or 10 minutes pass, in case a worker dies holding it), so a job for
+/// a new URL still gets through.
+#[job(tries = 3, backoff = [10.seconds(), 30.seconds()], timeout = 90.seconds(), unique_for = 10.minutes())]
 impl AnalyzeBookmark {
+    fn unique_id(&self) -> String {
+        let hash: String = Sha256::digest(self.url.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+        format!("{}:{hash}", self.bookmark_id)
+    }
+
     async fn handle(self, fetcher: Inject<Fetcher>) -> laravel::Result<()> {
         let Some(bookmark) = self.current().await? else {
             return Ok(());

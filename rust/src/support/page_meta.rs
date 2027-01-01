@@ -1,13 +1,16 @@
 //! Reads what a page says about itself: title, description, preview image, favicon.
 
+use laravel::cache;
 use laravel::http::client::reqwest::Url;
+use laravel::prelude::*;
 use scraper::{Html, Selector};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::support::fetch::{FetchError, Fetcher};
 
 /// Matches PageMeta in resources/js/api.ts...
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageMeta {
     pub url: String,
@@ -17,7 +20,29 @@ pub struct PageMeta {
     pub favicon_url: Option<String>,
 }
 
-pub async fn read(fetcher: &Fetcher, raw: &str) -> Result<PageMeta, FetchError> {
+/// Cached: the same URL is read when it's pasted into the form and again when the bookmark is
+/// saved, and often by more than one user. Served as it is for an hour; for a day after that, a
+/// request gets it right away and a refresh runs in the background. A page that can't be read
+/// returns the error and nothing is stored, so the next paste tries again.
+pub async fn read(fetcher: &Inject<Fetcher>, raw: &str) -> Result<PageMeta, FetchError> {
+    // A hash, not the URL: URLs go up to 2048 characters.
+    let hash: String = Sha256::digest(raw.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    let key = format!("page-meta:{hash}");
+    // The refresh may run after the response, so the closure owns what it uses: a clone of the
+    // Arc behind Inject and of the URL.
+    let (fetcher, url) = (fetcher.clone(), raw.to_owned());
+
+    cache::flexible(&key, 1.hours(), 24.hours(), async move || Ok(fetch(&fetcher, &url).await?))
+        .await
+        .map_err(|error| match error.downcast_ref::<FetchError>() {
+            Some(FetchError::Blocked(reason)) => FetchError::Blocked(reason.clone()),
+            Some(FetchError::Failed(reason)) => FetchError::Failed(reason.clone()),
+            // The cache itself failed: treat it as a page that couldn't be read.
+            None => FetchError::Failed(error.to_string()),
+        })
+}
+
+async fn fetch(fetcher: &Fetcher, raw: &str) -> Result<PageMeta, FetchError> {
     let page = fetcher.get(raw, "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5").await?;
 
     if !page.content_type.starts_with("text/html") && !page.content_type.starts_with("application/xhtml+xml") {
