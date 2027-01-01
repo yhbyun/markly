@@ -13,9 +13,12 @@ final class SlackText
         return str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], $text);
     }
 
-    /** A link whose label can't close the link early or add a mention. */
+    /**
+     * A link that neither part can break: the URL can't close the <...> or start the label, and
+     * the label can't add a mention. Slack splits on the first |, so a | in the label is fine.
+     */
     public static function link(string $url, string $label): string
     {
-        return '<'.self::escape($url).'|'.str_replace('|', '¦', self::escape($label)).'>';
+        return '<'.str_replace(['|', '<', '>'], ['%7C', '%3C', '%3E'], $url).'|'.self::escape($label).'>';
     }
 }

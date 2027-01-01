@@ -113,7 +113,7 @@ test('the digest also goes to Slack once a webhook is saved', function () {
 test('the Slack digest links this week\'s bookmarks and escapes what users wrote', function () {
     $user = slackUser();
     Bookmark::factory()->for($user)->create([
-        'title' => 'Tips <!channel> & tricks', 'url' => 'https://example.com/a?b=1&c=2', 'summary' => 'a > b',
+        'title' => 'Tips <!channel> & tricks', 'url' => 'https://example.com/a?b=1&c=2|x', 'summary' => 'a > b',
         'created_at' => now()->subDay(),
     ]);
     $sent = [];
@@ -126,7 +126,7 @@ test('the Slack digest links this week\'s bookmarks and escapes what users wrote
         ->and($blocks[0]['text']['text'])->toBe('이번 주에 저장한 북마크 1개')
         ->and($blocks[1]['text'])->toBe([
             'type' => 'mrkdwn',
-            'text' => "*<https://example.com/a?b=1&amp;c=2|Tips &lt;!channel&gt; &amp; tricks>*\na &gt; b",
+            'text' => "*<https://example.com/a?b=1&c=2%7Cx|Tips &lt;!channel&gt; &amp; tricks>*\na &gt; b",
         ])
         ->and($blocks[2]['elements'][0]['url'])->toBe(url('/'));
 });
