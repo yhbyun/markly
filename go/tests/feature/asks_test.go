@@ -57,7 +57,11 @@ func TestSearchRunsForTheSignedInUserOnly(t *testing.T) {
 	ownBookmark(t, client, user, "Gardening", "")
 	other := client.Create(factories.User)
 	ownBookmark(t, client, other, "Octane secrets", "")
-	fake := scripted(client, "있어요.", aitest.Call("search_bookmarks", map[string]any{"query": "octane frankenphp"}))
+	// The database engine matches the query as one phrase; Meilisearch also matches single words
+	// and meaning (hybrid_search_test.go checks what the tool sends it).
+	fake := scripted(client, "있어요.",
+		aitest.Call("search_bookmarks", map[string]any{"query": "octane"}),
+		aitest.Call("search_bookmarks", map[string]any{"query": "frankenphp"}))
 
 	client.PostJSON("/api/ask", map[string]any{"question": "Octane 글 있어?"}).AssertOK()
 
@@ -91,16 +95,19 @@ func TestSearchFiltersByTagAndTreatsWildcardsAsText(t *testing.T) {
 	}
 }
 
-func TestAKeywordAlsoMatchesTagNames(t *testing.T) {
+func TestATagNameIsAFilterNotAKeyword(t *testing.T) {
 	client, user := actingUser(t)
 	bread := ownBookmark(t, client, user, "Sourdough basics", "", "baking")
-	ownBookmark(t, client, user, "Octane", "", "php")
-	fake := scripted(client, "끝.", aitest.Call("search_bookmarks", map[string]any{"query": "Baking"}))
+	fake := scripted(client, "끝.",
+		aitest.Call("search_bookmarks", map[string]any{"query": "baking"}),
+		aitest.Call("search_bookmarks", map[string]any{"query": "", "tag": "baking"}))
 
 	client.PostJSON("/api/ask", map[string]any{"question": "빵?"}).AssertOK()
 
-	if got := toolOutputs(fake); !strings.Contains(got, fmt.Sprintf(`"id":%d`, bread.ID)) || strings.Contains(got, "Octane") {
-		t.Fatalf("got:\n%s", got)
+	// The index holds no tags.
+	lines := strings.Split(toolOutputs(fake), "\n")
+	if len(lines) != 2 || lines[0] != "search_bookmarks:[]" || !strings.Contains(lines[1], fmt.Sprintf(`"id":%d`, bread.ID)) {
+		t.Fatalf("got:\n%s", strings.Join(lines, "\n"))
 	}
 }
 

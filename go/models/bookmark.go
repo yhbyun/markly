@@ -3,10 +3,12 @@ package models
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
+	"go.laravel.com/model"
 )
 
 // Bookmark is searchable: the search tags pick the text the index holds, heaviest first, and the
@@ -34,6 +36,40 @@ type Bookmark struct {
 
 	User *User `json:"user,omitzero" model:"belongs_to"`
 	Tags []Tag `json:"tags,omitzero" model:"belongs_to_many"`
+}
+
+// SearchEmbeddingDimensions makes Laravel embed each bookmark, so a search finds it by meaning.
+// The AI SDK embeds with AI_EMBEDDINGS_PROVIDER (Ollama here; Anthropic has no embeddings API),
+// and paraphrase-multilingual returns 768 dimensions.
+func (Bookmark) SearchEmbeddingDimensions() int { return 768 }
+
+// SearchEmbeddingInput is the text Laravel embeds: what the page is about, without the URL,
+// which only stands in when there is nothing else.
+func (b Bookmark) SearchEmbeddingInput() string {
+	var parts []string
+	for _, text := range []*string{&b.Title, b.Description, b.Summary} {
+		if text != nil && strings.TrimSpace(*text) != "" {
+			parts = append(parts, *text)
+		}
+	}
+	if len(parts) == 0 {
+		return b.URL
+	}
+
+	return strings.Join(parts, "\n\n")
+}
+
+// SearchNeedsReindex tells Laravel which updates change the indexed document. With an
+// embedding input it can't see what the document reads, so without this every update (a
+// screenshot, an AI status) would sync the bookmark again.
+func (Bookmark) SearchNeedsReindex(e model.Updated[Bookmark]) bool {
+	for _, column := range []string{"url", "title", "description", "summary", "is_favorite", "user_id"} {
+		if _, ok := e.Changed(column); ok {
+			return true
+		}
+	}
+
+	return false
 }
 
 // BookmarkResource is a bookmark as the frontend reads it (Bookmark in resources/js/api.ts)...

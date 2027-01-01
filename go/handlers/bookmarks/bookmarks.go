@@ -22,6 +22,7 @@ import (
 	"app/events"
 	"app/models"
 	"app/services"
+	"app/support/bookmarksearch"
 	"app/support/pagemeta"
 )
 
@@ -145,29 +146,18 @@ func Index(r *web.Request) *web.Response {
 	return web.JSON(map[string]any{"items": items, "total": total, "nextCursor": nextCursor})
 }
 
-// searched answers a search box query from the search engine, best match first. Its cursor is the
+// searched answers a search box query from the search engine by meaning and by words, best match first. Its cursor is the
 // next page number: the engine ranks by relevance, so there is no date to continue from.
 func searched(r *web.Request, user *models.User, q string, filters Filters) *web.Response {
 	page, _ := strconv.Atoi(filters.Cursor)
-	query := search.Query[models.Bookmark](q).
-		WhereEq("user_id", user.ID).
-		WhereEqIf(filters.Favorite != "", "is_favorite", true)
-
-	// The index holds no tags: the tag's bookmarks come from the database.
-	if tag := strings.ToLower(strings.TrimSpace(filters.Tag)); tag != "" {
-		ids, err := model.Query[models.Bookmark]().
-			Where("user_id", "=", user.ID).
-			HasWhere("tags", func(q *model.Builder[models.Tag]) *model.Builder[models.Tag] {
-				return q.Where("name", "=", tag)
-			}).
-			Pluck[int64](r, "id")
-		if err != nil {
-			return web.Fail(err)
-		}
-		query = query.WhereIn("id", ids)
+	query, err := bookmarksearch.Query(r, user.ID, q, filters.Tag, filters.Favorite != "")
+	if err != nil {
+		return web.Fail(err)
 	}
 
-	results, err := query.With("tags").Paginate(r, pagination.Page{Number: max(page, 1), Size: cmp.Or(filters.Limit, 24)})
+	results, err := bookmarksearch.Run(r, query.With("tags"), func(query *search.Builder[models.Bookmark]) (*pagination.Paginator[models.Bookmark], error) {
+		return query.Paginate(r, pagination.Page{Number: max(page, 1), Size: cmp.Or(filters.Limit, 24)})
+	})
 	if err != nil {
 		return web.Fail(err)
 	}

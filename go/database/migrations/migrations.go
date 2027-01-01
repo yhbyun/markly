@@ -16,4 +16,5 @@ var All = []db.Migration{
 	{Name: "2026_12_31_000001_create_ai_usages_table", Run: createAIUsagesTable},
 	{Name: "2027_01_02_000001_add_weekly_digest_to_users_table", Run: addWeeklyDigestToUsersTable},
 	{Name: "2027_01_03_000001_add_slack_webhook_url_to_users_table", Run: addSlackWebhookURLToUsersTable},
+	{Name: "2027_01_04_000001_add_embedding_to_bookmarks_table", Run: addEmbeddingToBookmarksTable},
 }
