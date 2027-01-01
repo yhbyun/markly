@@ -32,14 +32,14 @@ class BookmarkController extends Controller
             'limit' => ['integer', 'min:1', 'max:100'],
         ]);
 
-        $query = $request->user()->bookmarks()
-            ->when(trim($filters['q'] ?? ''), fn ($query, string $q) => $query->where(function ($query) use ($q) {
-                // "!" escapes LIKE's wildcards, so "100%" means the text "100%".
-                $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $q).'%';
-                foreach (['title', 'description', 'url'] as $column) {
-                    $query->orWhereRaw("{$column} like ? escape '!'", [$pattern]);
-                }
-            }))
+        $user = $request->user();
+        $limit = (int) ($filters['limit'] ?? 24);
+
+        if (($q = trim($filters['q'] ?? '')) !== '') {
+            return $this->search($user, $q, $filters, $limit);
+        }
+
+        $query = $user->bookmarks()
             ->when($filters['tag'] ?? null, fn ($query, string $tag) => $query
                 ->whereHas('tags', fn ($tags) => $tags->where('name', mb_strtolower(trim($tag)))))
             ->when($filters['favorite'] ?? null, fn ($query) => $query->where('is_favorite', true));
@@ -48,12 +48,40 @@ class BookmarkController extends Controller
         $page = (clone $query)->with('tags')
             ->orderByDesc('created_at')
             ->orderByDesc('id')
-            ->cursorPaginate((int) ($filters['limit'] ?? 24));
+            ->cursorPaginate($limit);
 
         return response()->json([
             'items' => BookmarkResource::collection($page->items()),
             'total' => $query->count(),
             'nextCursor' => $page->nextCursor()?->encode(),
+        ]);
+    }
+
+    /**
+     * A search box query goes to the search engine, best match first. Its cursor is the next
+     * page number: the engine ranks by relevance, so there is no date to continue from.
+     *
+     * @param  array<string, mixed>  $filters
+     */
+    private function search(User $user, string $q, array $filters, int $limit): JsonResponse
+    {
+        $page = max(1, (int) ($filters['cursor'] ?? 1));
+
+        $results = Bookmark::search($q)
+            ->where('user_id', $user->id)
+            ->when($filters['favorite'] ?? null, fn ($search) => $search->where('is_favorite', true))
+            // The index holds no tags: the tag's bookmarks come from the database.
+            ->when($filters['tag'] ?? null, fn ($search, string $tag) => $search->whereIn('id', $user->bookmarks()
+                ->whereHas('tags', fn ($tags) => $tags->where('name', mb_strtolower(trim($tag))))
+                ->pluck('bookmarks.id')
+                ->all()))
+            ->query(fn ($query) => $query->with('tags'))
+            ->paginate($limit, 'page', $page);
+
+        return response()->json([
+            'items' => BookmarkResource::collection($results->items()),
+            'total' => $results->total(),
+            'nextCursor' => $results->hasMorePages() ? (string) ($page + 1) : null,
         ]);
     }
 

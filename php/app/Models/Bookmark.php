@@ -14,12 +14,16 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Laravel\Scout\Searchable;
 
 #[Fillable(['url', 'title', 'description', 'favicon_url', 'is_favorite', 'is_public'])]
 class Bookmark extends Model
 {
     /** @use HasFactory<BookmarkFactory> */
-    use HasFactory;
+    use HasFactory, Searchable;
+
+    /** The columns the search index holds text from. */
+    public const SEARCHED = ['title', 'description', 'summary', 'url'];
 
     /** The column defaults, so a model fresh from create() has them too. */
     protected $attributes = [
@@ -37,6 +41,30 @@ class Bookmark extends Model
             'summarized_at' => 'datetime',
             'suggested_tags' => 'array',
         ];
+    }
+
+    /**
+     * The search document: the searched text, plus the columns every search filters by. The
+     * owner is a filter on every search, so one user never finds another user's bookmarks.
+     */
+    public function toSearchableArray(): array
+    {
+        return [
+            'id' => $this->id,
+            'user_id' => $this->user_id,
+            ...$this->only(self::SEARCHED),
+            'is_favorite' => $this->is_favorite,
+        ];
+    }
+
+    /**
+     * Screenshots and status changes save the bookmark too; only a new bookmark or changed
+     * text or filters reindex it. An insert records no changes, a later update does.
+     */
+    public function searchIndexShouldBeUpdated(): bool
+    {
+        return ($this->wasRecentlyCreated && $this->getChanges() === [])
+            || $this->wasChanged([...self::SEARCHED, 'is_favorite']);
     }
 
     /**
