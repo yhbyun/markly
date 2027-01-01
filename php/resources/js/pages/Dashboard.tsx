@@ -11,6 +11,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LiveUpdates } from '../components/LiveUpdates';
 import { Logo } from '../components/Logo';
 import { McpTokensDialog } from '../components/McpTokensDialog';
+import { SlackDialog } from '../components/SlackDialog';
 import { Modal } from '../components/Modal';
 import { Spinner } from '../components/Spinner';
 import { useToast } from '../components/Toast';
@@ -62,6 +63,7 @@ export default function Dashboard() {
     const [confirm, setConfirm] = useState<ConfirmState>(null);
     const [formBusy, setFormBusy] = useState(false);
     const [mcpOpen, setMcpOpen] = useState(false);
+    const [slackOpen, setSlackOpen] = useState(false);
     const requestId = useRef(0);
     /** Counts BookmarkProcessed events; processedAt holds the count when each bookmark last had one. */
     const processedSeq = useRef(0);
@@ -470,7 +472,12 @@ export default function Dashboard() {
                             <Plus className="size-4" aria-hidden="true" />
                             북마크 추가
                         </button>
-                        <UserMenu user={user} onLogout={logout} onOpenMcp={() => setMcpOpen(true)} />
+                        <UserMenu
+                            user={user}
+                            onLogout={logout}
+                            onOpenMcp={() => setMcpOpen(true)}
+                            onOpenSlack={() => setSlackOpen(true)}
+                        />
                     </div>
                 </div>
             </header>
@@ -702,6 +709,7 @@ export default function Dashboard() {
             </Modal>
 
             <McpTokensDialog open={mcpOpen} onClose={() => setMcpOpen(false)} />
+            <SlackDialog open={slackOpen} onClose={() => setSlackOpen(false)} connected={user.slackConnected} />
 
             <ConfirmDialog
                 open={confirm?.kind === 'delete'}

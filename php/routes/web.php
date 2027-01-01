@@ -11,6 +11,7 @@ use App\Http\Controllers\Auth\RegistrationController;
 use App\Http\Controllers\Auth\SessionController;
 use App\Http\Controllers\DigestController;
 use App\Http\Controllers\ShareController;
+use App\Http\Controllers\SlackController;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 
@@ -51,6 +52,9 @@ Route::middleware('auth')->group(function () {
         Route::post('/ask/queued', [AskController::class, 'queue'])->middleware('throttle:asks');
         Route::get('/ai/usage', [AiUsageController::class, 'show']);
         Route::patch('/digest', [DigestController::class, 'update']);
+        Route::put('/slack', [SlackController::class, 'update']);
+        Route::delete('/slack', [SlackController::class, 'destroy']);
+        Route::post('/slack/test', [SlackController::class, 'test'])->middleware('throttle:5,1');
         Route::post('/meta', [PageMetaController::class, 'store'])->middleware('throttle:meta');
         // Tokens for MCP clients (routes/ai.php).
         Route::get('/tokens', [AccessTokenController::class, 'index']);

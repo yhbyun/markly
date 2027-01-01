@@ -39,6 +39,9 @@ return [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
             'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
         ],
+        // Users paste webhooks that start with this. Change it only to test against a local
+        // stand-in: the server posts to whatever URL passes.
+        'webhook_prefix' => env('SLACK_WEBHOOK_PREFIX', 'https://hooks.slack.com/services/'),
     ],
 
 ];

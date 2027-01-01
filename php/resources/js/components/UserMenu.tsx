@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { LogOut, Mail, PlugZap } from 'lucide-react';
+import { LogOut, Mail, MessageSquare, PlugZap } from 'lucide-react';
 import { setWeeklyDigest } from '../api';
 import type { User } from '../types';
 import { safeHttpUrl } from '../lib/url';
@@ -9,9 +9,11 @@ interface UserMenuProps {
     onLogout: () => void;
     /** Opens the MCP connection dialog. */
     onOpenMcp: () => void;
+    /** Opens the Slack connection dialog. */
+    onOpenSlack: () => void;
 }
 
-export function UserMenu({ user, onLogout, onOpenMcp }: UserMenuProps) {
+export function UserMenu({ user, onLogout, onOpenMcp, onOpenSlack }: UserMenuProps) {
     const [open, setOpen] = useState(false);
     const [avatarFailed, setAvatarFailed] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
@@ -113,6 +115,17 @@ export function UserMenu({ user, onLogout, onOpenMcp }: UserMenuProps) {
                                 className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-all ${digest ? 'left-[18px]' : 'left-0.5'}`}
                             />
                         </span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setOpen(false);
+                            onOpenSlack();
+                        }}
+                        className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                    >
+                        <MessageSquare className="size-4" aria-hidden="true" />
+                        Slack 연결
                     </button>
                     <button
                         type="button"

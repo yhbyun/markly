@@ -13,6 +13,7 @@
         "laravel/mcp": "^1.4",
         "laravel/reverb": "^1.15",
         "laravel/sanctum": "^4.5",
+        "laravel/slack-notification-channel": "^3.12",
         "laravel/socialite": "^5.33",
         "laravel/tinker": "^3.0"
     },
