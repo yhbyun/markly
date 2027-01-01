@@ -1,8 +1,8 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
-use laravel::http::middleware::Throttle;
+use laravel::http::middleware::{Throttle, ValidateSignature};
 use laravel::prelude::*;
 
-use crate::http::handlers::{analyses, asks, bookmarks, dashboard, favorites, google, page_meta, registrations, screenshots, sessions, shares, tags, thumbnails};
+use crate::http::handlers::{analyses, asks, bookmarks, dashboard, digests, favorites, google, page_meta, registrations, screenshots, sessions, shares, tags, thumbnails};
 
 pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
@@ -50,12 +50,21 @@ pub fn routes(route: &mut Router) {
                 .post("/ask/queued", asks::queue)
                 .middleware(Throttle::per_minute(10).bucket("asks"));
             route.get("/ai/usage", asks::usage);
+            route.patch("/digest", digests::update);
             route.get("/tags", tags::index);
             route
                 .post("/meta", page_meta::store)
                 .middleware(Throttle::per_minute(30).bucket("meta"));
         });
     });
+
+    // The unsubscribe link in the digest mail works signed out; the signature stands in for a login.
+    route
+        .middleware((ValidateSignature, Throttle::per_minute(20).bucket("digest")))
+        .group(|route| {
+            route.get("/digest/unsubscribe/{user}", digests::show);
+            route.post("/digest/unsubscribe/{user}", digests::destroy);
+        });
 
     route.get("/s/{token}", shares::show);
     route.get("/thumbnails/{file}", thumbnails::show);

@@ -1,6 +1,7 @@
 mod cleanup;
+mod digest;
 
-use laravel::schedule::{self, Schedule};
+use laravel::schedule::{self, Schedule, Weekday};
 use laravel::time::ToSpan;
 
 #[schedule::tasks]
@@ -10,4 +11,6 @@ fn schedule(schedule: &mut Schedule) {
     schedule.command("markly:sweep-thumbnails").daily().without_overlapping_for(1.hours());
     // Failed jobs older than a week (PHP: queue:prune-failed)...
     schedule.command("queue:flush --hours=168").daily();
+    // The scheduler counts in UTC: Monday 00:00 UTC is 09:00 in Seoul.
+    schedule.command("markly:send-digests").weekly_on(Weekday::Monday, "00:00").without_overlapping_for(1.hours());
 }

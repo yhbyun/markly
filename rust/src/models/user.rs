@@ -1,5 +1,7 @@
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
+use laravel::mail::Address;
+use laravel::notification::ReceivesMail;
 use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 use serde::Serialize;
@@ -20,6 +22,10 @@ pub struct User {
     pub google_id: Option<String>,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
+    /// Whether the Monday digest mail is on. `#[default]`: create! may leave it out and the
+    /// column's default (true) applies.
+    #[default]
+    pub weekly_digest: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -37,6 +43,7 @@ pub struct UserSummary {
     pub email: String,
     pub name: Option<String>,
     pub avatar_url: Option<String>,
+    pub weekly_digest: bool,
 }
 
 impl User {
@@ -46,7 +53,19 @@ impl User {
             email: self.email.clone(),
             name: self.name.clone(),
             avatar_url: self.avatar_url.clone(),
+            weekly_digest: self.weekly_digest,
         }
+    }
+}
+
+/// Where notifications mail goes.
+impl ReceivesMail for User {
+    fn mail_address(&self) -> Option<Address> {
+        let address = Address::new(&self.email);
+        Some(match &self.name {
+            Some(name) => address.with_name(name),
+            None => address,
+        })
     }
 }
 

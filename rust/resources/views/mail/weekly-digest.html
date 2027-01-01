@@ -1,0 +1,18 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    <h1>지난 한 주의 북마크예요</h1>
+    {% for bookmark in bookmarks %}
+        <p><strong><a href="{{ bookmark.url }}">{{ bookmark.title }}</a></strong>{% if bookmark.summary %}<br>{{ bookmark.summary }}{% endif %}</p>
+    {% endfor %}
+    {% if more > 0 %}<p>외 {{ more }}개는 Markly에서 볼 수 있어요.</p>{% endif %}
+
+    {{ mail.button("Markly 열기", app_url ~ "/", align="center") }}
+
+    {% if mail_text %}
+        <p>이 메일을 그만 받으려면 이 링크를 여세요: {{ unsubscribe }}</p>
+    {% else %}
+        <p>이 메일을 그만 받으려면 <a href="{{ unsubscribe }}">수신 거부</a>를 누르세요.</p>
+    {% endif %}
+{% endblock %}

@@ -2,6 +2,7 @@ pub mod analyses;
 pub mod asks;
 pub mod bookmarks;
 pub mod dashboard;
+pub mod digests;
 pub mod favorites;
 pub mod google;
 pub mod page_meta;

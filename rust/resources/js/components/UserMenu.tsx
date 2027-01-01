@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { LogOut } from 'lucide-react';
+import { LogOut, Mail } from 'lucide-react';
+import { setWeeklyDigest } from '../api';
 import type { User } from '../types';
 import { safeHttpUrl } from '../lib/url';
 
@@ -16,6 +17,20 @@ export function UserMenu({ user, onLogout }: UserMenuProps) {
     const panelId = useId();
     const avatar = avatarFailed ? null : safeHttpUrl(user.avatarUrl);
     const displayName = user.name?.trim() || user.email.split('@')[0];
+
+    const [digest, setDigest] = useState(user.weeklyDigest);
+    const [savingDigest, setSavingDigest] = useState(false);
+
+    const toggleDigest = async () => {
+        setSavingDigest(true);
+        try {
+            setDigest(await setWeeklyDigest(!digest));
+        } catch {
+            // The switch stays where it was; the server kept the old value.
+        } finally {
+            setSavingDigest(false);
+        }
+    };
 
     useEffect(() => {
         if (!open) return;
@@ -68,6 +83,25 @@ export function UserMenu({ user, onLogout }: UserMenuProps) {
                         <p className="truncate text-sm font-semibold">{displayName}</p>
                         <p className="truncate text-xs text-zinc-500">{user.email}</p>
                     </div>
+                    <button
+                        type="button"
+                        role="switch"
+                        aria-checked={digest}
+                        disabled={savingDigest}
+                        onClick={toggleDigest}
+                        className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-zinc-700 hover:bg-zinc-50 disabled:opacity-60 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                    >
+                        <Mail className="size-4" aria-hidden="true" />
+                        <span className="flex-1">주간 메일</span>
+                        <span
+                            aria-hidden="true"
+                            className={`relative h-5 w-9 rounded-full transition ${digest ? 'bg-indigo-600' : 'bg-zinc-300 dark:bg-zinc-700'}`}
+                        >
+                            <span
+                                className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-all ${digest ? 'left-[18px]' : 'left-0.5'}`}
+                            />
+                        </span>
+                    </button>
                     <button
                         type="button"
                         onClick={() => {
