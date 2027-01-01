@@ -34,9 +34,10 @@ async fn search_finds_the_users_bookmarks_by_keyword(_app: Application) -> larav
     let by_summary = bookmark(&user, "A post", Some("FrankenPHP keeps workers warm."), &[]).await?;
     bookmark(&user, "Gardening", None, &[]).await?;
 
-    let mut ids = search(&user, "octane frankenphp", None).await?;
-    ids.sort_unstable();
-    assert_eq!(ids, vec![by_title.id, by_summary.id]);
+    // The database engine matches the query as one phrase; Meilisearch also matches single words
+    // and meaning (tests/hybrid_search.rs checks what the tool sends it).
+    assert_eq!(search(&user, "octane", None).await?, vec![by_title.id]);
+    assert_eq!(search(&user, "frankenphp", None).await?, vec![by_summary.id]);
 
     let agent = BookmarkAssistant { user_id: user.id };
     let found = search_bookmarks(&agent, "frankenphp".into(), None).await?;
@@ -70,13 +71,15 @@ async fn search_filters_by_tag_and_treats_wildcards_as_text(_app: Application) -
 }
 
 #[laravel::test]
-async fn a_keyword_also_matches_tag_names_and_one_letter_words_work(_app: Application) -> laravel::Result<()> {
+async fn a_tag_name_is_a_filter_not_a_keyword_and_one_letter_words_work(_app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let sourdough = bookmark(&user, "Sourdough basics", None, &["baking"]).await?;
     let bread = bookmark(&user, "빵 굽기", None, &[]).await?;
     bookmark(&user, "Octane", None, &["php"]).await?;
 
-    assert_eq!(search(&user, "Baking", None).await?, vec![sourdough.id]);
+    // The index holds no tags.
+    assert!(search(&user, "Baking", None).await?.is_empty());
+    assert_eq!(search(&user, "", Some("baking")).await?, vec![sourdough.id]);
     assert_eq!(search(&user, "빵", None).await?, vec![bread.id]);
 
     Ok(())

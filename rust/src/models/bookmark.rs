@@ -1,5 +1,5 @@
 use laravel::auth::{Access, policy};
-use laravel::model::{BelongsTo, BelongsToMany, Faker, IntoCreate, create, factory, model, update};
+use laravel::model::{BelongsTo, BelongsToMany, Changes, Faker, IntoCreate, create, factory, model, update};
 use laravel::db;
 use laravel::search::Searchable;
 use laravel::storage;
@@ -12,7 +12,10 @@ use crate::models::{Tag, User};
 
 /// Searchable: the marks pick the text the index holds, heaviest first, and the filters every
 /// search uses. The owner is a filter on every search, so no one finds another user's bookmarks.
-#[model(searchable)]
+/// Laravel also embeds each bookmark, so a search finds it by meaning: the AI SDK embeds with
+/// `AI_EMBEDDINGS_PROVIDER` (Ollama here; Anthropic has no embeddings API), and
+/// paraphrase-multilingual returns 768 dimensions.
+#[model(searchable(embedding(dimensions = 768)))]
 pub struct Bookmark {
     pub id: u64,
     #[search(filterable)]
@@ -50,7 +53,33 @@ pub struct Bookmark {
     pub tags: BelongsToMany<Tag>,
 }
 
-impl Searchable for Bookmark {}
+impl Searchable for Bookmark {
+    /// What the page is about, without the URL, which only stands in when there is nothing else.
+    fn embedding_input(&self) -> Option<String> {
+        let parts: Vec<&str> = [Some(&self.title), self.description.as_ref(), self.summary.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .filter(|text| !text.trim().is_empty())
+            .collect();
+        if parts.is_empty() {
+            return Some(self.url.clone());
+        }
+
+        Some(parts.join("\n\n"))
+    }
+
+    /// With an embedding input Laravel can't see which columns the document reads, so without
+    /// this every update (a screenshot, an AI status) would sync and embed the bookmark again.
+    fn needs_reindex(&self, changes: &Changes<Self>) -> bool {
+        changes.has(Self::url)
+            || changes.has(Self::title)
+            || changes.has(Self::description)
+            || changes.has(Self::summary)
+            || changes.has(Self::is_favorite)
+            || changes.has(Self::user_id)
+    }
+}
 
 /// A bookmark as the frontend reads it (Bookmark in resources/js/api.ts)...
 #[derive(Serialize)]

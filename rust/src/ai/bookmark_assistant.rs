@@ -4,6 +4,7 @@ use laravel::time::{Dates, ToSpan};
 use serde::Serialize;
 
 use crate::models::{Bookmark, Tag};
+use crate::support::bookmark_search;
 
 /// The most bookmarks one search returns to the model.
 pub const SEARCH_LIMIT: u64 = 8;
@@ -21,7 +22,7 @@ returned, and say so if they found nothing.";
 
 const INSTRUCTIONS: &str = "You answer questions about the web pages a user has bookmarked in Markly.
 Look bookmarks up with the tools; answer only from what the tools return, never from memory.
-Search again with other keywords or a tag if the first search finds nothing useful, but make at most three searches.
+Search again with other words or a tag if the first search finds nothing useful, but make at most three searches.
 Cite every bookmark you use by its id in square brackets, like [#12].
 If no bookmark answers the question, say so plainly.
 A follow-up question may refer to earlier answers (\"the second one\", \"more like that\"); read the earlier turns to tell what it means.
@@ -66,43 +67,36 @@ pub struct FoundBookmark {
     pub about: String,
 }
 
-/// Searches the user's saved bookmarks by keywords (matched against title, description, summary,
-/// URL and tag names) and, optionally, by one tag. Returns at most 8 bookmarks, newest first.
+/// Searches the user's saved bookmarks by meaning and by words (title, description, summary, URL)
+/// and, optionally, by one tag. Returns at most 8 bookmarks, best match first.
 #[ai::tool]
 pub async fn search_bookmarks(
     agent: &BookmarkAssistant,
-    /// One to five keywords. Any keyword may match. An empty string matches every bookmark, so it
-    /// can be used with a tag alone.
+    /// What to look for, in words or a short phrase in any language. An empty string matches
+    /// every bookmark, so it can be used with a tag alone.
     query: String,
     /// Only bookmarks with this tag, for example "php".
     tag: Option<String>,
 ) -> laravel::Result<Vec<FoundBookmark>> {
-    let mut found = Bookmark::query().filter(Bookmark::user_id.eq(agent.user_id));
+    let tag = tag.unwrap_or_default();
+    let query = query.trim();
 
-    // `contains` escapes LIKE's wildcards, so "100%" means the text "100%"; the filter is wrapped
-    // in parentheses, so the ORs stay inside the user's rows.
-    let matches = query.split_whitespace().take(5).map(|word| {
-        Bookmark::title.contains(word)
-            | Bookmark::description.contains(word)
-            | Bookmark::summary.contains(word)
-            | Bookmark::url.contains(word)
-            | Bookmark::tags.exists_where(Tag::name.contains(word.to_lowercase()))
-    });
-    if let Some(any) = matches.reduce(|a, b| a | b) {
-        found = found.filter(any);
-    }
-    let tag = tag.unwrap_or_default().trim().to_lowercase();
-    if !tag.is_empty() {
-        found = found.has_where(Bookmark::tags, Tag::name.eq(tag));
-    }
-
-    let bookmarks = found
-        .with(Bookmark::tags)
-        .order_by(Bookmark::created_at.desc())
-        .order_by(Bookmark::id.desc())
-        .limit(SEARCH_LIMIT)
-        .get()
-        .await?;
+    // An empty query lists the tag's bookmarks, newest first.
+    let bookmarks = if query.is_empty() {
+        let tag = tag.trim().to_lowercase();
+        Bookmark::query()
+            .filter(Bookmark::user_id.eq(agent.user_id))
+            .when(!tag.is_empty(), |found| found.has_where(Bookmark::tags, Tag::name.eq(tag)))
+            .with(Bookmark::tags)
+            .order_by(Bookmark::created_at.desc())
+            .order_by(Bookmark::id.desc())
+            .limit(SEARCH_LIMIT)
+            .get()
+            .await?
+    } else {
+        let search = bookmark_search::query(agent.user_id, query, &tag, false).await?.with(Bookmark::tags).limit(SEARCH_LIMIT);
+        bookmark_search::run(search, |search| async move { search.get().await }).await?
+    };
 
     Ok(bookmarks.iter().map(describe).collect())
 }

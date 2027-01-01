@@ -8,6 +8,7 @@ use laravel::validation::{InvalidInput, Sometimes};
 
 use crate::events::{self, BookmarkDeleted, BookmarkPageChanged, BookmarkSaved};
 use crate::models::{Bookmark, BookmarkPolicy, BookmarkResource, Tag, User};
+use crate::support::bookmark_search;
 use crate::support::fetch::Fetcher;
 use crate::support::page_meta;
 
@@ -140,24 +141,14 @@ pub async fn index(
     }))
 }
 
-/// A search box query goes to the search engine, best match first. Its cursor is the next page
+/// A search box query goes to the search engine, by meaning and by words, best match first. Its cursor is the next page
 /// number: the engine ranks by relevance, so there is no date to continue from.
 async fn searched(user: &User, q: &str, filters: &Filters) -> laravel::Result<BookmarkList> {
     let page = filters.cursor.parse::<u64>().unwrap_or(1).max(1);
-    let mut search = Bookmark::search(q)
-        .filter(Bookmark::user_id.eq(user.id))
-        .when(matches!(filters.favorite.as_str(), "1" | "true"), |search| {
-            search.filter(Bookmark::is_favorite.eq(true))
-        });
-
-    // The index holds no tags: the tag's bookmarks come from the database.
-    let tag = filters.tag.trim().to_lowercase();
-    if !tag.is_empty() {
-        let ids = user.bookmarks().has_where(Bookmark::tags, Tag::name.eq(tag)).pluck(Bookmark::id).await?;
-        search = search.filter(Bookmark::id.is_in(ids));
-    }
-
-    let results = search.with(Bookmark::tags).paginate(u64::from(filters.limit)).page(page).await?;
+    let favorite = matches!(filters.favorite.as_str(), "1" | "true");
+    let search = bookmark_search::query(user.id, q, &filters.tag, favorite).await?.with(Bookmark::tags);
+    let limit = u64::from(filters.limit);
+    let results = bookmark_search::run(search, |search| async move { search.paginate(limit).page(page).await }).await?;
     let next_cursor = results.has_more_pages().then(|| (page + 1).to_string());
 
     Ok(BookmarkList {

@@ -193,7 +193,9 @@ fn app_with_database_queue() -> Application {
 /// delivery job with its queue name.
 #[laravel::test(app = app_with_database_queue)]
 async fn broadcasts_go_on_a_queue_of_their_own(app: Application) -> laravel::Result<()> {
-    let bookmark = pending_bookmark().await?;
+    // Saving a bookmark queues its embedding sync, even on the database engine; only the
+    // broadcasts count here.
+    let bookmark = laravel::search::without_syncing(pending_bookmark).await?;
 
     events::processed(&bookmark).await?;
     events::broadcast(BookmarkSaved { bookmark_id: bookmark.id, user_id: bookmark.user_id }).await?;
