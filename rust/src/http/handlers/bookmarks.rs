@@ -26,6 +26,9 @@ pub struct Filters {
     #[default = 24]
     #[validate(min_value(1), max_value(100))]
     limit: u32,
+    /// A search's next page number. A plain list's paginator reads its cursor itself.
+    #[default]
+    cursor: String,
 }
 
 #[laravel::input(fills = Bookmark)]
@@ -106,16 +109,12 @@ pub async fn index(
     Authenticated(user): Authenticated<User>,
     Query(filters): Query<Filters>,
 ) -> laravel::Result<Json<BookmarkList>> {
-    let mut query = user.bookmarks();
-
     let q = filters.q.trim();
     if !q.is_empty() {
-        // `contains` escapes LIKE's wildcards, so "100%" means the text "100%"; the filter is wrapped in
-        // parentheses, so the ORs stay inside the user's rows...
-        query = query.filter(
-            Bookmark::title.contains(q) | Bookmark::description.contains(q) | Bookmark::url.contains(q),
-        );
+        return searched(&user, q, &filters).await.map(Json);
     }
+
+    let mut query = user.bookmarks();
     let tag = filters.tag.trim().to_lowercase();
     if !tag.is_empty() {
         query = query.has_where(Bookmark::tags, Tag::name.eq(tag));
@@ -139,6 +138,33 @@ pub async fn index(
         total,
         next_cursor: page.next_cursor(),
     }))
+}
+
+/// A search box query goes to the search engine, best match first. Its cursor is the next page
+/// number: the engine ranks by relevance, so there is no date to continue from.
+async fn searched(user: &User, q: &str, filters: &Filters) -> laravel::Result<BookmarkList> {
+    let page = filters.cursor.parse::<u64>().unwrap_or(1).max(1);
+    let mut search = Bookmark::search(q)
+        .filter(Bookmark::user_id.eq(user.id))
+        .when(matches!(filters.favorite.as_str(), "1" | "true"), |search| {
+            search.filter(Bookmark::is_favorite.eq(true))
+        });
+
+    // The index holds no tags: the tag's bookmarks come from the database.
+    let tag = filters.tag.trim().to_lowercase();
+    if !tag.is_empty() {
+        let ids = user.bookmarks().has_where(Bookmark::tags, Tag::name.eq(tag)).pluck(Bookmark::id).await?;
+        search = search.filter(Bookmark::id.is_in(ids));
+    }
+
+    let results = search.with(Bookmark::tags).paginate(u64::from(filters.limit)).page(page).await?;
+    let next_cursor = results.has_more_pages().then(|| (page + 1).to_string());
+
+    Ok(BookmarkList {
+        total: results.total(),
+        items: results.into_items().iter().map(Bookmark::resource).collect(),
+        next_cursor,
+    })
 }
 
 pub async fn show(user: Authenticated<User>, bookmark: Bookmark) -> laravel::Result<Json<BookmarkResource>> {

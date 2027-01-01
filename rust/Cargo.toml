@@ -10,7 +10,7 @@ publish = false
 name = "app"
 
 [dependencies]
-laravel-rust = { version = "0.5", features = ["database-sqlite", "ai", "reverb", "redis"] }
+laravel-rust = { version = "0.5", features = ["database-sqlite", "ai", "reverb", "redis", "search"] }
 encoding_rs = "0.8"
 ipnet = "2"
 mimalloc = "0.1"

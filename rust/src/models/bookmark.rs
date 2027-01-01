@@ -1,6 +1,7 @@
 use laravel::auth::{Access, policy};
 use laravel::model::{BelongsTo, BelongsToMany, Faker, IntoCreate, create, factory, model, update};
 use laravel::db;
+use laravel::search::Searchable;
 use laravel::storage;
 use laravel::time::Timestamp;
 use serde::Serialize;
@@ -9,23 +10,31 @@ use crate::jobs::{AnalyzeBookmark, CaptureScreenshot};
 use crate::support::ai_budget;
 use crate::models::{Tag, User};
 
-#[model]
+/// Searchable: the marks pick the text the index holds, heaviest first, and the filters every
+/// search uses. The owner is a filter on every search, so no one finds another user's bookmarks.
+#[model(searchable)]
 pub struct Bookmark {
     pub id: u64,
+    #[search(filterable)]
     pub user_id: u64,
+    #[search]
     pub url: String,
+    #[search(weight = 3)]
     pub title: String,
+    #[search(weight = 2)]
     pub description: Option<String>,
     pub favicon_url: Option<String>,
     #[default]
     pub thumbnail_status: String,
     pub thumbnail_path: Option<String>,
     #[default]
+    #[search(filterable)]
     pub is_favorite: bool,
     #[default]
     pub is_public: bool,
     #[serde(skip)]
     pub share_token: Option<String>,
+    #[search(weight = 2)]
     pub summary: Option<String>,
     pub summarized_at: Option<Timestamp>,
     #[default]
@@ -40,6 +49,8 @@ pub struct Bookmark {
     #[belongs_to_many]
     pub tags: BelongsToMany<Tag>,
 }
+
+impl Searchable for Bookmark {}
 
 /// A bookmark as the frontend reads it (Bookmark in resources/js/api.ts)...
 #[derive(Serialize)]
