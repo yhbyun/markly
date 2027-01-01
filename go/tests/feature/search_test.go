@@ -99,3 +99,74 @@ func TestALimitOutOfRangeFallsBackToTheDefault(t *testing.T) {
 		t.Fatalf("limit=1000: %d items, next = %v", len(page.Items), page.NextCursor)
 	}
 }
+
+// The search engine in tests is "database" (tests/tests.go): it searches the test database, so no
+// Meilisearch is needed here. Typo tolerance and ranking only show up on the real engine.
+
+func TestSearchReadsTheSummaryToo(t *testing.T) {
+	client, user := actingUser(t)
+	bookmark := client.Create(factories.Bookmark.For(user), func(b *models.Bookmark) {
+		b.Title = "x"
+		b.Summary = new("How Octane keeps the app in memory")
+	})
+
+	page := client.GetJSON("/api/bookmarks?q=octane").AssertJSONPath("total", 1).JSON[listPage]()
+	if !slices.Equal(page.ids(), []int64{bookmark.ID}) {
+		t.Fatalf("got %v, want %d", page.ids(), bookmark.ID)
+	}
+}
+
+func TestSearchPagesGoByPageNumber(t *testing.T) {
+	client, user := actingUser(t)
+	client.CreateMany(3, factories.Bookmark.For(user), func(b *models.Bookmark) { b.Title = "Queues" })
+
+	first := client.GetJSON("/api/bookmarks?q=queues&limit=2").AssertJSONPath("total", 3).JSON[listPage]()
+	if len(first.Items) != 2 || first.NextCursor == nil || *first.NextCursor != "2" {
+		t.Fatalf("first page: %v, next = %v", first.ids(), first.NextCursor)
+	}
+
+	second := client.GetJSON("/api/bookmarks?q=queues&limit=2&cursor=2").JSON[listPage]()
+	if len(second.Items) != 1 || second.NextCursor != nil {
+		t.Fatalf("second page: %v, next = %v", second.ids(), second.NextCursor)
+	}
+
+	seen := append(first.ids(), second.ids()...)
+	slices.Sort(seen)
+	if len(slices.Compact(seen)) != 3 {
+		t.Fatalf("pages repeat a bookmark: %v then %v", first.ids(), second.ids())
+	}
+}
+
+func TestSearchKeepsTheTagAndFavoriteFilters(t *testing.T) {
+	client, user := actingUser(t)
+	mine := factories.Bookmark.For(user)
+	tagged := client.Create(mine, func(b *models.Bookmark) { b.Title = "Horizon" })
+	favorite := client.Create(mine, func(b *models.Bookmark) { b.Title = "Horizon"; b.IsFavorite = true })
+	client.PatchJSON(fmt.Sprintf("/api/bookmarks/%d", tagged.ID), map[string]any{"tags": []string{"queue"}}).AssertOK()
+
+	withTag := client.GetJSON("/api/bookmarks?q=horizon&tag=QUEUE").
+		AssertJSONPath("total", 1).
+		AssertJSONPath("items.0.tags", []any{"queue"}).
+		JSON[listPage]()
+	if !slices.Equal(withTag.ids(), []int64{tagged.ID}) {
+		t.Errorf("tag: got %v, want %d", withTag.ids(), tagged.ID)
+	}
+
+	favorites := client.GetJSON("/api/bookmarks?q=horizon&favorite=1").AssertJSONPath("total", 1).JSON[listPage]()
+	if !slices.Equal(favorites.ids(), []int64{favorite.ID}) {
+		t.Errorf("favorite: got %v, want %d", favorites.ids(), favorite.ID)
+	}
+
+	client.GetJSON("/api/bookmarks?q=horizon&tag=nothing").AssertJSONPath("total", 0)
+}
+
+func TestSearchNeverFindsSomeoneElsesBookmarks(t *testing.T) {
+	client, user := actingUser(t)
+	client.Create(factories.Bookmark, func(b *models.Bookmark) { b.Title = "Reverb" })
+	mine := client.Create(factories.Bookmark.For(user), func(b *models.Bookmark) { b.Title = "Reverb" })
+
+	page := client.GetJSON("/api/bookmarks?q=reverb").AssertJSONPath("total", 1).JSON[listPage]()
+	if !slices.Equal(page.ids(), []int64{mine.ID}) {
+		t.Fatalf("got %v, want %d", page.ids(), mine.ID)
+	}
+}

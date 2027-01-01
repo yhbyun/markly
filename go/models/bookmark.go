@@ -9,19 +9,22 @@ import (
 	"go.laravel.com/db"
 )
 
+// Bookmark is searchable: the search tags pick the text the index holds, heaviest first, and the
+// filters every search uses. The owner is a filter on every search, so no one finds another
+// user's bookmarks.
 type Bookmark struct {
 	ID              int64      `json:"id"`
-	UserID          int64      `json:"user_id"`
-	URL             string     `json:"url" db:"url"`
-	Title           string     `json:"title"`
-	Description     *string    `json:"description"`
+	UserID          int64      `json:"user_id" search:"filterable"`
+	URL             string     `json:"url" db:"url" search:"text"`
+	Title           string     `json:"title" search:"text,weight=3"`
+	Description     *string    `json:"description" search:"text,weight=2"`
 	FaviconURL      *string    `json:"favicon_url" db:"favicon_url"`
 	ThumbnailStatus string     `json:"thumbnail_status" db:",default"`
 	ThumbnailPath   *string    `json:"thumbnail_path"`
-	IsFavorite      bool       `json:"is_favorite" db:",default"`
+	IsFavorite      bool       `json:"is_favorite" db:",default" search:"filterable"`
 	IsPublic        bool       `json:"is_public" db:",default"`
 	ShareToken      *string    `json:"-"`
-	Summary         *string    `json:"summary"`
+	Summary         *string    `json:"summary" search:"text,weight=2"`
 	SummarizedAt    *time.Time `json:"summarized_at"`
 	AIStatus        string     `json:"ai_status" db:"ai_status,default"`
 	// SuggestedTags is nil until an analysis has run (or after the chips were closed).
@@ -46,7 +49,7 @@ type BookmarkResource struct {
 	IsFavorite      bool       `json:"isFavorite"`
 	IsPublic        bool       `json:"isPublic"`
 	ShareURL        *string    `json:"shareUrl"`
-	Summary         *string    `json:"summary"`
+	Summary         *string    `json:"summary" search:"text,weight=2"`
 	SummarizedAt    *time.Time `json:"summarizedAt"`
 	AIStatus        string     `json:"aiStatus"`
 	SuggestedTags   []string   `json:"suggestedTags"`

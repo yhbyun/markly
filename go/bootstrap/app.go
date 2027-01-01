@@ -60,6 +60,13 @@ func Options() laravel.Options {
 		Listeners: listeners.All,
 		Jobs:      jobs.All,
 
+		Searchable: []any{models.Bookmark{}},
+		Configure: func(cfg *config.Config, env *config.Env) {
+			// Markly always runs a queue worker: index writes wait for it, and retry while the
+			// search engine is down.
+			cfg.Search.Queue = env.Bool("SEARCH_QUEUE", true)
+		},
+
 		Services: laravel.BuildServices(services.New),
 
 		Errors: web.Errors{Render: renderError},

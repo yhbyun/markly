@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.laravel.com/auth"
@@ -11,6 +12,8 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/event"
 	"go.laravel.com/model"
+	"go.laravel.com/pagination"
+	"go.laravel.com/search"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -29,6 +32,8 @@ type Filters struct {
 	Tag      string `json:"tag"`
 	Favorite string `json:"favorite"`
 	Limit    int    `json:"limit"`
+	// Cursor is a search's next page number; a plain list reads its cursor through r.Page.
+	Cursor string `json:"cursor"`
 }
 
 func (f *Filters) Rules() validation.Rules {
@@ -102,17 +107,12 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	query := model.Query[models.Bookmark]().Where("user_id", "=", models.CurrentUser(r).ID)
+	user := models.CurrentUser(r)
 	if q := strings.TrimSpace(filters.Q); q != "" {
-		// "!" escapes LIKE's wildcards, so "100%" means the text "100%"; the group keeps the ORs
-		// inside the user's rows...
-		pattern := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(q) + "%"
-		query = query.WhereGroup(func(q *model.Builder[models.Bookmark]) *model.Builder[models.Bookmark] {
-			return q.WhereRaw("title like ? escape '!'", pattern).
-				OrWhereRaw("description like ? escape '!'", pattern).
-				OrWhereRaw("url like ? escape '!'", pattern)
-		})
+		return searched(r, user, q, filters)
 	}
+
+	query := model.Query[models.Bookmark]().Where("user_id", "=", user.ID)
 	if tag := strings.ToLower(strings.TrimSpace(filters.Tag)); tag != "" {
 		query = query.HasWhere("tags", func(q *model.Builder[models.Tag]) *model.Builder[models.Tag] {
 			return q.Where("name", "=", tag)
@@ -143,6 +143,45 @@ func Index(r *web.Request) *web.Response {
 	}
 
 	return web.JSON(map[string]any{"items": items, "total": total, "nextCursor": nextCursor})
+}
+
+// searched answers a search box query from the search engine, best match first. Its cursor is the
+// next page number: the engine ranks by relevance, so there is no date to continue from.
+func searched(r *web.Request, user *models.User, q string, filters Filters) *web.Response {
+	page, _ := strconv.Atoi(filters.Cursor)
+	query := search.Query[models.Bookmark](q).
+		WhereEq("user_id", user.ID).
+		WhereEqIf(filters.Favorite != "", "is_favorite", true)
+
+	// The index holds no tags: the tag's bookmarks come from the database.
+	if tag := strings.ToLower(strings.TrimSpace(filters.Tag)); tag != "" {
+		ids, err := model.Query[models.Bookmark]().
+			Where("user_id", "=", user.ID).
+			HasWhere("tags", func(q *model.Builder[models.Tag]) *model.Builder[models.Tag] {
+				return q.Where("name", "=", tag)
+			}).
+			Pluck[int64](r, "id")
+		if err != nil {
+			return web.Fail(err)
+		}
+		query = query.WhereIn("id", ids)
+	}
+
+	results, err := query.With("tags").Paginate(r, pagination.Page{Number: max(page, 1), Size: cmp.Or(filters.Limit, 24)})
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	items := make([]models.BookmarkResource, 0, len(results.Items()))
+	for _, bookmark := range results.Items() {
+		items = append(items, bookmark.Resource())
+	}
+	var nextCursor *string
+	if results.HasMorePages() {
+		nextCursor = new(strconv.Itoa(results.CurrentPage() + 1))
+	}
+
+	return web.JSON(map[string]any{"items": items, "total": results.Total(), "nextCursor": nextCursor})
 }
 
 func Show(r *web.Request) *web.Response {
