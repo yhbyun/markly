@@ -1,0 +1,17 @@
+{{template "mail::layout" .}}
+
+{{define "content"}}
+<h1>지난 한 주의 북마크예요</h1>
+{{range .Bookmarks}}
+<p><strong><a href="{{.URL}}">{{.Title}}</a></strong>{{with .Summary}}<br>{{.}}{{end}}</p>
+{{end}}
+{{if gt .More 0}}<p>외 {{.More}}개는 Markly에서 볼 수 있어요.</p>{{end}}
+
+{{template "mail::button" (dict "Label" "Markly 열기" "URL" (url "/") "Align" "center")}}
+
+{{if isText}}
+<p>이 메일을 그만 받으려면 이 링크를 여세요: {{.Unsubscribe}}</p>
+{{else}}
+<p>이 메일을 그만 받으려면 <a href="{{.Unsubscribe}}">수신 거부</a>를 누르세요.</p>
+{{end}}
+{{end}}

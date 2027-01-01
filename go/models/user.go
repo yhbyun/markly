@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/mail"
 )
 
 type User struct {
@@ -17,8 +18,11 @@ type User struct {
 	AvatarURL       *string    `json:"avatar_url" db:"avatar_url"`
 	GoogleID        *string    `json:"-"`
 	RememberToken   *string    `json:"-"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	// Defaults to true in the database; with the default tag, Create leaves a false out and the
+	// database fills in true, so turning it off is always an update.
+	WeeklyDigest bool      `json:"weekly_digest" db:"weekly_digest,default"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 
 	Bookmarks []Bookmark `json:"bookmarks,omitzero" model:"has_many"`
 	Tags      []Tag      `json:"tags,omitzero" model:"has_many"`
@@ -30,10 +34,22 @@ type UserSummary struct {
 	Email     string  `json:"email"`
 	Name      *string `json:"name"`
 	AvatarURL *string `json:"avatarUrl"`
+	// WeeklyDigest says whether the Monday digest mail is on.
+	WeeklyDigest bool `json:"weeklyDigest"`
 }
 
 func (u User) Summary() UserSummary {
-	return UserSummary{ID: u.ID, Email: u.Email, Name: u.Name, AvatarURL: u.AvatarURL}
+	return UserSummary{ID: u.ID, Email: u.Email, Name: u.Name, AvatarURL: u.AvatarURL, WeeklyDigest: u.WeeklyDigest}
+}
+
+// MailAddress is where notifications mail goes.
+func (u User) MailAddress() mail.Address {
+	name := ""
+	if u.Name != nil {
+		name = *u.Name
+	}
+
+	return mail.Address{Name: name, Email: u.Email}
 }
 
 func (u User) AuthIdentifier() string {

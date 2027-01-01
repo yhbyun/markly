@@ -13,6 +13,7 @@ import (
 	"app/handlers/analyses"
 	"app/handlers/asks"
 	"app/handlers/bookmarks"
+	"app/handlers/digests"
 	"app/handlers/favorites"
 	"app/handlers/pagemeta"
 	"app/handlers/registrations"
@@ -63,8 +64,15 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Post("/ask/queued", asks.Queue).
 				Middleware(middleware.Throttle{Limit: rate.PerMinute(10), Bucket: "asks"})
 			route.Get("/ai/usage", asks.Usage)
+			route.Patch("/digest", digests.Update)
 			route.Post("/meta", pagemeta.Store).Middleware(middleware.ThrottlePerMinute(30))
 		})
+	})
+
+	// The unsubscribe link in the digest mail works signed out; the signature stands in for a login.
+	route.Middleware(middleware.ValidateSignature{}, middleware.ThrottlePerMinute(20)).Group(func(route *routing.Router) {
+		route.Get("/digest/unsubscribe/{user}", digests.Show).Name("digest.unsubscribe")
+		route.Post("/digest/unsubscribe/{user}", digests.Destroy)
 	})
 
 	// No constraint: a mistyped link should reach the handler and get the Inertia error page.

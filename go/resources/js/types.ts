@@ -3,6 +3,8 @@ export interface User {
     email: string;
     name: string | null;
     avatarUrl: string | null;
+    /** Whether the Monday digest mail is on. */
+    weeklyDigest: boolean;
 }
 
 /** Props every page receives from HandleInertiaRequests::share. */

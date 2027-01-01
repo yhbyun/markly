@@ -296,6 +296,12 @@ export async function askQueued(
     }
 }
 
+/** Turns the Monday digest mail on or off for the signed-in user. */
+export async function setWeeklyDigest(enabled: boolean): Promise<boolean> {
+    const { weeklyDigest } = await request<{ weeklyDigest: boolean }>('PATCH', '/api/digest', { enabled });
+    return weeklyDigest;
+}
+
 export async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     const init: RequestInit = { method, credentials: 'include', headers };
