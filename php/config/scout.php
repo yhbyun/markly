@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\Bookmark;
+
 return [
 
     /*
@@ -146,6 +148,13 @@ return [
             'bookmarks' => [
                 'searchableAttributes' => ['title', 'description', 'summary', 'url'],
                 'filterableAttributes' => ['id', 'user_id', 'is_favorite'],
+                // Laravel embeds each bookmark and sends the vector with the document.
+                'embedders' => [
+                    'default' => [
+                        'source' => 'userProvided',
+                        'dimensions' => 768,
+                    ],
+                ],
             ],
             // 'users' => [
             //     'filterableAttributes' => ['id', 'name', 'email'],
@@ -158,6 +167,16 @@ return [
             // ],
         ],
         'model-settings' => [
+            // Embeddings come from a local Ollama model through the Laravel AI SDK; Anthropic
+            // has no embeddings API. paraphrase-multilingual returns 768 numbers and reads Korean.
+            Bookmark::class => [
+                'embedding' => [
+                    'embedder' => 'default',
+                    'dimensions' => 768,
+                    'provider' => 'ollama',
+                    'model' => env('OLLAMA_EMBEDDING_MODEL', 'paraphrase-multilingual'),
+                ],
+            ],
             // User::class => [
             //     'embedding' => [
             //         'embedder' => 'default',

@@ -12,8 +12,8 @@ use Laravel\Mcp\Server\Tool;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /** The ask agent's search tool, over MCP: the same query and the same text per bookmark. */
-#[Description('Searches the user\'s saved bookmarks by keywords (matched against title, description, '
-    .'summary, URL and tag names) and, optionally, by one tag. Returns at most 8 bookmarks, newest first.')]
+#[Description('Searches the user\'s saved bookmarks by meaning and by words (title, description, summary, URL) '
+    .'and, optionally, by one tag. Returns at most 8 bookmarks, best match first.')]
 #[IsReadOnly]
 class SearchBookmarks extends Tool
 {
@@ -23,7 +23,7 @@ class SearchBookmarks extends Tool
             'query' => ['present', 'nullable', 'string', 'max:200'],
             'tag' => ['nullable', 'string', 'max:50'],
         ], [
-            'query.present' => 'Pass "query": one to five keywords, or an empty string to list by tag alone.',
+            'query.present' => 'Pass "query": what to look for, or an empty string to list by tag alone.',
         ]);
 
         $bookmarks = AgentSearch::search($request->user(), (string) $data['query'], (string) ($data['tag'] ?? ''));
@@ -37,7 +37,7 @@ class SearchBookmarks extends Tool
     {
         return [
             'query' => $schema->string()
-                ->description('One to five keywords. Any keyword may match. An empty string matches every bookmark, so it can be used with a tag alone.')
+                ->description('What to look for, in words or a short phrase in any language. An empty string matches every bookmark, so it can be used with a tag alone.')
                 ->required(),
             'tag' => $schema->string()->description('Only bookmarks with this tag, for example "php".'),
         ];

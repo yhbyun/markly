@@ -58,8 +58,9 @@ class BookmarkController extends Controller
     }
 
     /**
-     * A search box query goes to the search engine, best match first. Its cursor is the next
-     * page number: the engine ranks by relevance, so there is no date to continue from.
+     * A search box query goes to the search engine, best match first, by meaning and by words.
+     * Its cursor is the next page number: the engine ranks by relevance, so there is no date to
+     * continue from.
      *
      * @param  array<string, mixed>  $filters
      */
@@ -67,16 +68,10 @@ class BookmarkController extends Controller
     {
         $page = max(1, (int) ($filters['cursor'] ?? 1));
 
-        $results = Bookmark::search($q)
-            ->where('user_id', $user->id)
-            ->when($filters['favorite'] ?? null, fn ($search) => $search->where('is_favorite', true))
-            // The index holds no tags: the tag's bookmarks come from the database.
-            ->when($filters['tag'] ?? null, fn ($search, string $tag) => $search->whereIn('id', $user->bookmarks()
-                ->whereHas('tags', fn ($tags) => $tags->where('name', mb_strtolower(trim($tag))))
-                ->pluck('bookmarks.id')
-                ->all()))
-            ->query(fn ($query) => $query->with('tags'))
-            ->paginate($limit, 'page', $page);
+        $search = Bookmark::searchFor($user, $q, $filters['tag'] ?? null, (bool) ($filters['favorite'] ?? false))
+            ->query(fn ($query) => $query->with('tags'));
+
+        $results = Bookmark::runHybrid($search, fn ($search) => $search->paginate($limit, 'page', $page));
 
         return response()->json([
             'items' => BookmarkResource::collection($results->items()),

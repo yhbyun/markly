@@ -39,12 +39,12 @@ test('search finds the user\'s bookmarks by keyword in the title, summary or url
     $bySummary = bookmarkFor($this->user, ['title' => 'A post', 'summary' => 'FrankenPHP keeps workers warm.']);
     bookmarkFor($this->user, ['title' => 'Gardening', 'url' => 'https://plants.example/']);
 
-    $result = search($this->user, ['query' => 'octane frankenphp']);
-
-    expect($result)->toContain("[#{$byTitle->id}] Octane worker mode")
-        ->toContain("[#{$bySummary->id}] A post")
-        ->toContain('About: FrankenPHP keeps workers warm.')
-        ->not->toContain('Gardening');
+    // The collection engine matches the query as one phrase; Meilisearch also matches single
+    // words and meaning (HybridSearchTest checks what the tool sends it).
+    expect(search($this->user, ['query' => 'octane']))->toContain("[#{$byTitle->id}] Octane worker mode")
+        ->not->toContain('Gardening')
+        ->and(search($this->user, ['query' => 'frankenphp']))->toContain("[#{$bySummary->id}] A post")
+        ->toContain('About: FrankenPHP keeps workers warm.');
 });
 
 test('search never returns another user\'s bookmarks', function () {
@@ -64,11 +64,11 @@ test('search filters by tag and treats LIKE wildcards as text', function () {
         ->and(search($this->user, ['query' => '%%']))->toBe('No bookmarks matched.');
 });
 
-test('a keyword also matches tag names', function () {
+test('a tag name is a filter, not a keyword: the index holds no tags', function () {
     $bread = bookmarkFor($this->user, ['title' => 'Sourdough basics'], ['baking']);
-    bookmarkFor($this->user, ['title' => 'Octane'], ['php']);
 
-    expect(search($this->user, ['query' => 'Baking']))->toContain("[#{$bread->id}]")->not->toContain('Octane');
+    expect(search($this->user, ['query' => 'baking']))->toBe('No bookmarks matched.')
+        ->and(search($this->user, ['query' => '', 'tag' => 'baking']))->toContain("[#{$bread->id}]");
 });
 
 test('a one-letter keyword still searches, so a Korean word like 빵 works', function () {

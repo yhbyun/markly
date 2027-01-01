@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Jobs\AnalyzeBookmark;
 use App\Jobs\CaptureScreenshot;
 use App\Support\AiBudget;
+use Closure;
 use Database\Factories\BookmarkFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -14,7 +15,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Laravel\Scout\Builder as SearchBuilder;
+use Laravel\Scout\Contracts\SupportsSemanticSearch;
 use Laravel\Scout\Searchable;
+use Throwable;
 
 #[Fillable(['url', 'title', 'description', 'favicon_url', 'is_favorite', 'is_public'])]
 class Bookmark extends Model
@@ -24,6 +28,12 @@ class Bookmark extends Model
 
     /** The columns the search index holds text from. */
     public const SEARCHED = ['title', 'description', 'summary', 'url'];
+
+    /**
+     * The least ranking score a hybrid match needs. Every bookmark is somewhat similar to any
+     * query, so without it "xyzzy" lists them all; 0.7 already drops typo matches.
+     */
+    public const MIN_SCORE = 0.65;
 
     /** The column defaults, so a model fresh from create() has them too. */
     protected $attributes = [
@@ -55,6 +65,53 @@ class Bookmark extends Model
             ...$this->only(self::SEARCHED),
             'is_favorite' => $this->is_favorite,
         ];
+    }
+
+    /** The text the embedding model reads: the words that say what the page is about. */
+    public function toSearchableEmbedding(): string
+    {
+        $text = collect([$this->title, $this->description, $this->summary])->filter()->implode("\n\n");
+
+        return $text !== '' ? $text : $this->url;
+    }
+
+    /**
+     * One user's search: the owner filter always, then the favorite and tag filters. The index
+     * holds no tags, so the tag's bookmarks come from the database.
+     */
+    public static function searchFor(User $user, string $q, ?string $tag = null, bool $favorite = false): SearchBuilder
+    {
+        return static::search($q)
+            ->where('user_id', $user->id)
+            ->when($favorite, fn ($search) => $search->where('is_favorite', true))
+            ->when($tag, fn ($search, string $tag) => $search->whereIn('id', $user->bookmarks()
+                ->whereHas('tags', fn ($tags) => $tags->where('name', mb_strtolower(trim($tag))))
+                ->pluck('bookmarks.id')
+                ->all()));
+    }
+
+    /**
+     * Runs a search by meaning and by words when the engine can, and by words alone when it
+     * can't or the query can't be embedded (the embedding server is down, say).
+     *
+     * @template T
+     *
+     * @param  Closure(SearchBuilder): T  $run
+     * @return T
+     */
+    public static function runHybrid(SearchBuilder $search, Closure $run): mixed
+    {
+        if (! $search->model->searchableUsing() instanceof SupportsSemanticSearch) {
+            return $run($search);
+        }
+
+        try {
+            return $run((clone $search)->hybrid(minSimilarity: self::MIN_SCORE));
+        } catch (Throwable $e) {
+            report($e);
+
+            return $run($search);
+        }
     }
 
     /**

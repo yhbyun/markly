@@ -43,7 +43,7 @@ class BookmarkAssistant implements Agent, HasTools, Remembers
         return <<<'TEXT'
         You answer questions about the web pages a user has bookmarked in Markly.
         Look bookmarks up with the tools; answer only from what the tools return, never from memory.
-        Search again with other keywords or a tag if the first search finds nothing useful, but make at most three searches.
+        Search again with other words or a tag if the first search finds nothing useful, but make at most three searches.
         Cite every bookmark you use by its id in square brackets, like [#12].
         If no bookmark answers the question, say so plainly.
         A follow-up question may refer to earlier answers ("the second one", "more like that"); read the earlier turns to tell what it means.
